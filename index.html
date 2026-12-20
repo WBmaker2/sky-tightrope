@@ -1,0 +1,963 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#2a1a3a" />
+    <meta
+      name="description"
+      content="한 자루 부채로 균형을 잡고 축제의 줄을 끝까지 걷는 물리 밸런스 아케이드, 줄 위의 광대 — 하늘 줄타기."
+    />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="icons/icon-180.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="줄 위의 광대" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%232a1a3a'/%3E%3Ccircle cx='43' cy='19' r='9' fill='%23ffd166'/%3E%3Cpath d='M8 42 Q32 51 56 38' stroke='%23fff6e8' stroke-width='4' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='29' r='8' fill='%23ff8a5c'/%3E%3Cpath d='M20 29h24' stroke='%23fff6e8' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E"
+    />
+    <title>줄 위의 광대 — 하늘 줄타기</title>
+    <style>
+      :root {
+        --paper: #fff6e8;
+        --paper-deep: #fbeed8;
+        --card: rgba(255, 247, 233, 0.95);
+        --card-border: rgba(90, 52, 24, 0.14);
+        --ink: #3b2416;
+        --ink-soft: #745744;
+        --ink-dim: #9b8572;
+        --gold: #ffc94d;
+        --gold-light: #ffe08a;
+        --gold-deep: #a85f00;
+        --coral: #f26b4e;
+        --coral-deep: #c9482f;
+        --teal: #2f9d8b;
+        --teal-light: #9fe8d8;
+        --indigo: #3d3a78;
+        --night: #241638;
+        --danger: #c7442f;
+        --shadow: 0 22px 60px rgba(22, 10, 32, 0.38);
+        --font: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+      }
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      html, body { margin: 0; height: 100%; background: #241638; overflow: hidden; }
+      body {
+        font-family: var(--font);
+        color: var(--ink);
+        -webkit-font-smoothing: antialiased;
+        -webkit-tap-highlight-color: transparent;
+        overscroll-behavior: none;
+      }
+      button, input, select { font-family: inherit; }
+      button { -webkit-tap-highlight-color: transparent; }
+      .sr-only {
+        position: absolute !important;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+
+      #game {
+        position: fixed;
+        inset: 0;
+        width: 100vw;
+        height: 100vh;
+        height: 100dvh;
+        display: block;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+
+      /* ---------- overlays & panels ---------- */
+      .overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
+        overflow-y: auto;
+        overscroll-behavior: contain;
+      }
+      .center-overlay { background: rgba(28, 15, 42, 0.46); backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px); }
+      .panel {
+        width: min(100%, 492px);
+        margin: auto;
+        background: linear-gradient(180deg, #fff9ee 0%, var(--paper) 100%);
+        border: 1px solid rgba(255, 255, 255, 0.55);
+        border-radius: 26px;
+        box-shadow: var(--shadow), inset 0 0 0 1px rgba(90, 52, 24, 0.08);
+        padding: 22px 22px 20px;
+        text-align: center;
+        position: relative;
+      }
+      .panel.wide { width: min(100%, 560px); }
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin: 0 0 9px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        background: #fff0c9;
+        border: 1px solid rgba(190, 122, 20, 0.24);
+        color: #8f5500;
+        font-size: 11.5px;
+        font-weight: 900;
+        letter-spacing: 0.04em;
+      }
+      .panel h2 { margin: 0 0 6px; font-size: 25px; font-weight: 900; letter-spacing: -0.03em; line-height: 1.25; word-break: keep-all; }
+      .panel-desc { margin: 0 0 12px; font-size: 12.8px; font-weight: 600; line-height: 1.55; color: var(--ink-soft); word-break: keep-all; }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: 46px;
+        padding: 0 16px;
+        border-radius: 14px;
+        border: 1px solid transparent;
+        font-size: 14.5px;
+        font-weight: 900;
+        cursor: pointer;
+        line-height: 1.25;
+        transition: transform 0.08s ease, filter 0.15s ease, background 0.15s ease;
+        word-break: keep-all;
+      }
+      .btn:active { transform: translateY(1px) scale(0.99); }
+      .btn:focus-visible, .mode-btn:focus-visible, .stage-card:focus-visible, .run-btn:focus-visible, .icon-btn:focus-visible, .mini-btn:focus-visible, .link-btn:focus-visible, .toggle-btn:focus-visible, .reset-btn:focus-visible {
+        outline: 3px solid #2b1a10;
+        outline-offset: 2px;
+      }
+      .btn-primary {
+        background: linear-gradient(180deg, #ffd978 0%, #ffbe45 55%, #ffa933 100%);
+        color: #3a2300;
+        border-color: rgba(160, 88, 0, 0.42);
+        box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.55), 0 7px 0 rgba(140, 74, 0, 0.35), 0 12px 24px rgba(140, 74, 0, 0.22);
+        text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4);
+      }
+      .btn-primary:hover { filter: brightness(1.04); }
+      .btn-ghost {
+        background: rgba(255, 255, 255, 0.62);
+        border-color: rgba(90, 52, 24, 0.18);
+        color: var(--ink);
+      }
+      .btn-ghost:hover { background: rgba(255, 255, 255, 0.9); }
+      .btn-text { background: transparent; border-color: transparent; color: var(--ink-soft); min-height: 38px; }
+      .btn[disabled] { opacity: 0.55; cursor: default; }
+      .btn-pulse { animation: btnPulse 1.8s ease-out infinite; }
+      @keyframes btnPulse {
+        0% { box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.55), 0 7px 0 rgba(140, 74, 0, 0.35), 0 0 0 0 rgba(255, 201, 77, 0.78); }
+        70% { box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.55), 0 7px 0 rgba(140, 74, 0, 0.35), 0 0 0 13px rgba(255, 201, 77, 0); }
+        100% { box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.55), 0 7px 0 rgba(140, 74, 0, 0.35), 0 0 0 0 rgba(255, 201, 77, 0); }
+      }
+      .btn-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+      .btn-row.col { flex-direction: column; }
+      .mini-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 34px;
+        padding: 0 12px;
+        border-radius: 10px;
+        border: 1px solid rgba(80, 45, 20, 0.2);
+        background: #fff3dc;
+        color: var(--ink);
+        font-size: 12.5px;
+        font-weight: 900;
+        cursor: pointer;
+        gap: 6px;
+      }
+      .mini-btn:hover { background: #ffe7bd; }
+      .toggle-btn[aria-pressed="true"] { background: linear-gradient(180deg, #d9f5ec, #a9e5d4); border-color: rgba(31, 120, 102, 0.35); color: #125245; }
+      .toggle-btn[aria-pressed="false"] { background: #fff3dc; color: var(--ink-soft); }
+
+      /* ---------- title ---------- */
+      .title-overlay {
+        justify-content: flex-start;
+        align-items: center;
+        background: linear-gradient(90deg, rgba(32, 18, 48, 0.5) 0%, rgba(32, 18, 48, 0.14) 46%, rgba(32, 18, 48, 0) 72%);
+        padding-left: clamp(18px, 6vw, 92px);
+        padding-right: 18px;
+      }
+      .title-card {
+        width: min(440px, 100%);
+        max-height: calc(100dvh - 28px);
+        overflow-y: auto;
+        background: linear-gradient(180deg, rgba(255, 250, 240, 0.97), rgba(255, 244, 226, 0.95));
+        border: 1px solid rgba(255, 255, 255, 0.65);
+        border-radius: 28px;
+        box-shadow: 0 28px 70px rgba(20, 8, 32, 0.45), inset 0 0 0 1px rgba(90, 52, 24, 0.1);
+        padding: 24px 24px 20px;
+        position: relative;
+      }
+      .title-card::before {
+        content: "";
+        position: absolute;
+        inset: 8px;
+        border-radius: 21px;
+        border: 1px dashed rgba(160, 98, 30, 0.22);
+        pointer-events: none;
+      }
+      .title-card > * { position: relative; }
+      .title-card h1 {
+        margin: 0 0 4px;
+        font-size: clamp(38px, 5.2vw, 50px);
+        line-height: 1.04;
+        letter-spacing: -0.05em;
+        font-weight: 900;
+        color: var(--ink);
+      }
+      .title-card h1 .accent { color: var(--coral-deep); }
+      .title-sub {
+        display: inline-block;
+        margin: 0 0 10px;
+        padding: 4px 12px;
+        border-radius: 999px;
+        background: #3d3a78;
+        color: #fff5dc;
+        font-size: 13px;
+        font-weight: 900;
+        letter-spacing: 0.08em;
+      }
+      .tagline { margin: 0 0 12px; font-size: 13.5px; font-weight: 700; color: var(--ink-soft); line-height: 1.5; word-break: keep-all; }
+      .howto { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 6px; }
+      .howto li {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 10px;
+        border-radius: 13px;
+        background: rgba(255, 255, 255, 0.62);
+        border: 1px solid rgba(90, 52, 24, 0.09);
+        text-align: left;
+      }
+      .howto-icon {
+        flex: 0 0 34px;
+        width: 34px;
+        height: 34px;
+        border-radius: 11px;
+        display: grid;
+        place-items: center;
+        background: linear-gradient(180deg, #ffe6ad, #ffd27a);
+        color: #8c4c00;
+        border: 1px solid rgba(160, 98, 30, 0.25);
+      }
+      .howto-icon svg { width: 20px; height: 20px; }
+      .howto strong { display: block; font-size: 12.8px; font-weight: 900; line-height: 1.35; word-break: keep-all; }
+      .howto span.howto-sub { display: block; margin-top: 1px; font-size: 11.2px; font-weight: 600; color: var(--ink-soft); line-height: 1.4; word-break: keep-all; }
+      .title-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+      .title-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 5px 11px;
+        border-radius: 999px;
+        background: linear-gradient(180deg, #4a438c, #34306b);
+        color: #fff2cf;
+        font-size: 12px;
+        font-weight: 900;
+        border: 1px solid rgba(255, 224, 138, 0.4);
+      }
+      .star-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 5px 11px;
+        border-radius: 999px;
+        background: #fff0c9;
+        border: 1px solid rgba(190, 122, 20, 0.26);
+        color: #8f5500;
+        font-size: 12px;
+        font-weight: 900;
+      }
+      .progress-line { margin: 0 0 12px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+      .progress-label { font-size: 11px; font-weight: 800; color: var(--ink-dim); letter-spacing: 0.03em; }
+      .progress-line strong { font-size: 13px; font-weight: 900; color: var(--ink); }
+      .progress-sub { flex-basis: 100%; font-size: 11.5px; font-weight: 600; color: var(--ink-soft); margin-top: -2px; }
+      .title-actions { display: flex; gap: 8px; margin-bottom: 10px; }
+      .title-actions .btn-primary { flex: 1 1 auto; min-height: 54px; font-size: 17px; padding: 0 18px; }
+      .mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+      .mode-btn {
+        text-align: left;
+        padding: 10px 12px;
+        border-radius: 15px;
+        border: 1px solid rgba(90, 52, 24, 0.15);
+        background: rgba(255, 255, 255, 0.68);
+        color: var(--ink);
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease;
+      }
+      .mode-btn:hover { background: #fff; border-color: rgba(190, 122, 20, 0.4); transform: translateY(-1px); }
+      .mode-btn:active { transform: translateY(1px); }
+      .mode-btn strong { font-size: 13.5px; font-weight: 900; display: flex; align-items: center; gap: 6px; }
+      .mode-btn strong .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+      .mode-btn span { font-size: 11px; font-weight: 600; color: var(--ink-soft); line-height: 1.4; word-break: keep-all; }
+      .title-links { display: flex; justify-content: center; gap: 4px 6px; flex-wrap: wrap; margin-top: 2px; }
+      .link-btn {
+        background: none;
+        border: 0;
+        color: var(--ink-soft);
+        font-size: 12px;
+        font-weight: 800;
+        padding: 5px 8px;
+        border-radius: 8px;
+        cursor: pointer;
+        text-decoration: underline;
+        text-decoration-color: rgba(116, 87, 68, 0.35);
+        text-underline-offset: 3px;
+      }
+      .link-btn:hover { color: var(--ink); background: rgba(160, 98, 30, 0.09); }
+      .key-hint { margin: 8px 0 0; font-size: 11px; font-weight: 700; color: var(--ink-dim); text-align: center; }
+
+      /* ---------- stage select ---------- */
+      .stage-panel { width: min(100%, 540px); text-align: left; }
+      .stage-panel .eyebrow { margin-left: 2px; }
+      .stage-list { display: grid; gap: 8px; margin: 12px 0 10px; }
+      .stage-card {
+        width: 100%;
+        display: grid;
+        grid-template-columns: 46px 1fr auto;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 12px;
+        border-radius: 16px;
+        border: 1.5px solid rgba(90, 52, 24, 0.14);
+        background: rgba(255, 255, 255, 0.7);
+        color: var(--ink);
+        text-align: left;
+        cursor: pointer;
+        transition: transform 0.08s ease, border-color 0.15s ease, background 0.15s ease;
+      }
+      .stage-card:hover { background: #fff; }
+      .stage-card.selected { border-color: var(--coral); background: #fff3e2; box-shadow: 0 0 0 3px rgba(242, 107, 78, 0.16); }
+      .stage-card.locked { opacity: 0.56; cursor: not-allowed; }
+      .stage-num {
+        width: 42px;
+        height: 42px;
+        border-radius: 13px;
+        display: grid;
+        place-items: center;
+        background: linear-gradient(180deg, #ffe5a8, #ffd073);
+        border: 1px solid rgba(160, 98, 30, 0.25);
+        color: #7a4300;
+        font-size: 17px;
+        font-weight: 900;
+      }
+      .stage-card.locked .stage-num { background: #ece2d2; color: #9b8572; border-color: rgba(90, 52, 24, 0.1); }
+      .stage-info strong { display: block; font-size: 14.5px; font-weight: 900; line-height: 1.3; }
+      .stage-info span { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 600; color: var(--ink-soft); line-height: 1.4; word-break: keep-all; }
+      .stage-side { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+      .stage-stars { letter-spacing: 1px; font-size: 15px; color: #d8c6ae; }
+      .stage-stars .on { color: #e7a100; }
+      .stage-status { font-size: 10.5px; font-weight: 800; color: var(--ink-dim); white-space: nowrap; }
+      .stage-status.cleared { color: #1b7f6c; }
+      .stage-detail {
+        padding: 10px 12px;
+        border-radius: 14px;
+        background: rgba(61, 58, 120, 0.07);
+        border: 1px solid rgba(61, 58, 120, 0.12);
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--ink-soft);
+        line-height: 1.55;
+        margin-bottom: 12px;
+        word-break: keep-all;
+      }
+      .stage-detail b { color: var(--ink); font-weight: 900; }
+      .stage-actions { display: flex; gap: 8px; }
+      .stage-actions .btn-primary { flex: 1; min-height: 50px; font-size: 15.5px; }
+
+      /* ---------- play UI (DOM buttons) ---------- */
+      #play-ui { position: fixed; inset: 0; z-index: 12; pointer-events: none; }
+      .play-top-actions {
+        position: absolute;
+        top: max(12px, env(safe-area-inset-top));
+        right: max(12px, env(safe-area-inset-right));
+        display: flex;
+        gap: 8px;
+        pointer-events: auto;
+      }
+      .icon-btn {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        border: 1px solid rgba(80, 45, 20, 0.18);
+        background: rgba(255, 247, 232, 0.9);
+        color: var(--ink);
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+        box-shadow: 0 6px 16px rgba(22, 10, 32, 0.22);
+        pointer-events: auto;
+      }
+      .icon-btn svg { width: 20px; height: 20px; }
+      .icon-btn:active { transform: scale(0.96); }
+      .run-controls {
+        position: absolute;
+        left: 50%;
+        bottom: max(12px, env(safe-area-inset-bottom));
+        transform: translateX(-50%);
+        display: flex;
+        align-items: flex-end;
+        justify-content: center;
+        gap: clamp(8px, 2vw, 16px);
+        width: min(96vw, 480px);
+        pointer-events: none;
+      }
+      .run-btn {
+        pointer-events: auto;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        border-radius: 20px;
+        border: 1.5px solid rgba(80, 45, 20, 0.2);
+        background: rgba(255, 247, 232, 0.92);
+        color: var(--ink);
+        box-shadow: 0 8px 20px rgba(22, 10, 32, 0.26), inset 0 2px 0 rgba(255, 255, 255, 0.6);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+        cursor: pointer;
+        transition: transform 0.06s ease, filter 0.1s ease;
+        font-weight: 900;
+        line-height: 1.1;
+      }
+      .run-btn svg { width: 22px; height: 22px; }
+      .run-btn.tilt { flex: 1 1 0; max-width: 164px; min-height: 58px; font-size: 12.5px; }
+      .run-btn.tilt .arrow { font-size: 19px; line-height: 1; font-weight: 900; }
+      .run-btn.tilt.left { border-color: rgba(61, 58, 120, 0.35); color: #2f2c66; }
+      .run-btn.tilt.right { border-color: rgba(201, 72, 47, 0.35); color: #9c3a25; }
+      .run-btn.fan {
+        flex: 0 0 104px;
+        min-height: 66px;
+        background: linear-gradient(180deg, #ffe9ad, #ffcc5e);
+        border-color: rgba(160, 88, 0, 0.4);
+        color: #5c3300;
+        font-size: 12px;
+      }
+      .fan-count {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        padding: 1px 8px;
+        border-radius: 999px;
+        background: rgba(92, 51, 0, 0.14);
+        font-size: 11px;
+        font-weight: 900;
+      }
+      .run-btn.pressed, .run-btn[aria-pressed="true"] {
+        transform: translateY(2px) scale(0.97);
+        filter: brightness(0.96);
+      }
+      .run-btn.tilt.left.pressed { background: #dcdcff; box-shadow: 0 2px 6px rgba(22, 10, 32, 0.2); }
+      .run-btn.tilt.right.pressed { background: #ffd8cc; box-shadow: 0 2px 6px rgba(22, 10, 32, 0.2); }
+      .run-btn.fan.pressed { background: linear-gradient(180deg, #ffd978, #ffb53e); }
+      .run-btn.fan[data-empty="1"] { opacity: 0.55; filter: grayscale(0.35); }
+      .keycap {
+        display: inline-block;
+        padding: 0 5px;
+        border-radius: 5px;
+        border: 1px solid rgba(60, 35, 15, 0.25);
+        background: rgba(255, 255, 255, 0.55);
+        font-size: 10px;
+        font-weight: 900;
+        margin-left: 2px;
+      }
+
+      /* ---------- pause ---------- */
+      #pause-screen .panel { width: min(100%, 420px); }
+      #pause-screen .btn-row { margin-top: 14px; flex-direction: column; }
+      #resume-btn { min-height: 52px; font-size: 16px; }
+
+      /* ---------- results ---------- */
+      .results-panel { width: min(100%, 492px); padding-top: 20px; }
+      .results-panel.wide-result { width: min(100%, 540px); }
+      .stars { display: flex; justify-content: center; gap: 8px; margin: 2px 0 8px; min-height: 44px; }
+      .star-icon { width: 42px; height: 42px; fill: #dfd2bf; stroke: rgba(90, 52, 24, 0.22); stroke-width: 1.5; transform: scale(0.9); transition: transform 0.2s ease; }
+      .star-icon.filled { fill: #ffbe2e; stroke: #b46a00; filter: drop-shadow(0 4px 8px rgba(230, 150, 0, 0.35)); animation: starPop 0.45s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+      @keyframes starPop { 0% { transform: scale(0.2) rotate(-30deg); } 70% { transform: scale(1.22) rotate(6deg); } 100% { transform: scale(1) rotate(0); } }
+      .result-hero {
+        margin: 2px auto 10px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 1px;
+      }
+      .result-hero .score-label { font-size: 11.5px; font-weight: 800; color: var(--ink-dim); letter-spacing: 0.02em; }
+      .result-hero strong { font-size: 38px; font-weight: 900; line-height: 1.05; letter-spacing: -0.03em; color: var(--coral-deep); }
+      .result-hero strong small { font-size: 14px; font-weight: 900; color: var(--ink-soft); margin-left: 2px; }
+      .result-badges { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 11px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 900;
+        background: #ffe6a6;
+        border: 1px solid rgba(180, 110, 0, 0.28);
+        color: #7a4300;
+      }
+      .badge.mint { background: #d5f5eb; border-color: rgba(31, 120, 102, 0.28); color: #125245; }
+      .badge.violet { background: #e6e0ff; border-color: rgba(80, 60, 170, 0.26); color: #3b2e87; }
+      .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0 0 10px; }
+      .stats-grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+      .stats-grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
+      .stat-cell { background: rgba(255, 255, 255, 0.62); border: 1px solid rgba(90, 52, 24, 0.1); border-radius: 12px; padding: 7px 4px; }
+      .stat-cell dt { font-size: 10.5px; font-weight: 800; color: var(--ink-dim); margin-bottom: 2px; }
+      .stat-cell dd { margin: 0; font-size: 15px; font-weight: 900; color: var(--ink); line-height: 1.25; }
+      .stat-cell dd small { font-size: 10.5px; color: var(--ink-soft); font-weight: 800; }
+      .objectives { list-style: none; margin: 0 0 10px; padding: 8px 10px; border-radius: 14px; background: rgba(61, 58, 120, 0.06); border: 1px solid rgba(61, 58, 120, 0.1); display: grid; gap: 5px; text-align: left; }
+      .objectives li { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; font-weight: 700; line-height: 1.4; color: var(--ink-soft); }
+      .objectives li .mark { flex: 0 0 18px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 900; background: #eadfce; color: #8f7a64; margin-top: 0; }
+      .objectives li.met { color: var(--ink); }
+      .objectives li.met .mark { background: #2f9d8b; color: #fff; }
+      .relay-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 9px; }
+      .relay-card { border-radius: 14px; padding: 9px 10px; background: rgba(255, 255, 255, 0.66); border: 1.5px solid rgba(90, 52, 24, 0.12); text-align: left; }
+      .relay-card.winner { border-color: #e0a21a; background: #fff4d6; }
+      .relay-card .who { font-size: 11.5px; font-weight: 900; color: var(--ink-soft); display: flex; justify-content: space-between; }
+      .relay-card .who em { font-style: normal; color: #a36600; }
+      .relay-card strong { display: block; font-size: 22px; font-weight: 900; margin-top: 1px; color: var(--ink); }
+      .relay-card span { display: block; font-size: 11px; font-weight: 700; color: var(--ink-soft); }
+      .daily-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; background: #e8e3ff; border: 1px solid rgba(80, 60, 170, 0.22); color: #3b2e87; font-size: 12px; font-weight: 900; margin-bottom: 8px; }
+      .daily-note { margin: 0 0 9px; font-size: 12px; font-weight: 600; line-height: 1.45; color: var(--ink-soft); word-break: keep-all; }
+      .unlock-note { margin: 0 0 10px; padding: 8px 11px; border-radius: 12px; font-size: 12px; font-weight: 800; line-height: 1.45; background: #fff0c9; border: 1px solid rgba(190, 122, 20, 0.25); color: #7a4300; word-break: keep-all; }
+      .unlock-note.final { background: linear-gradient(180deg, #fff0b8, #ffe08a); color: #6b3b00; }
+      .results-actions { display: flex; flex-direction: column; gap: 7px; margin-top: 4px; }
+      .results-primary { width: 100%; min-height: 54px; font-size: 16.5px; flex-direction: column; gap: 0; }
+      .results-primary-sub { font-size: 11px; font-weight: 800; opacity: 0.78; }
+      .results-sub-actions { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+      .results-sub-actions .btn { flex: 1 1 auto; min-height: 40px; font-size: 12.5px; padding: 0 10px; }
+
+      /* ---------- modals ---------- */
+      .modal-panel { width: min(100%, 520px); text-align: left; }
+      .modal-panel .eyebrow { margin-left: 0; }
+      .modal-panel > .btn-primary { width: 100%; margin-top: 12px; }
+      .setting-block { background: rgba(255, 255, 255, 0.58); border: 1px solid rgba(90, 52, 24, 0.1); border-radius: 15px; padding: 10px 12px; margin-bottom: 8px; }
+      .setting-block h3 { margin: 0 0 6px; font-size: 13.5px; font-weight: 900; }
+      .setting-desc { margin: 0 0 8px; font-size: 11.5px; font-weight: 600; color: var(--ink-soft); line-height: 1.5; word-break: keep-all; }
+      .vol-row { display: grid; grid-template-columns: 52px 1fr 46px; align-items: center; gap: 8px; margin-bottom: 3px; font-size: 12.5px; font-weight: 800; color: var(--ink-soft); }
+      .vol-row input[type="range"] { width: 100%; height: 28px; accent-color: #f26b4e; margin: 0; cursor: pointer; }
+      .vol-val { text-align: right; color: var(--ink); font-weight: 900; font-variant-numeric: tabular-nums; }
+      .toggle-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; }
+      .toggle-btn { min-height: 42px; border-radius: 12px; border: 1.5px solid rgba(90, 52, 24, 0.16); font-size: 12.5px; font-weight: 900; cursor: pointer; background: #fff3dc; color: var(--ink-soft); }
+      .reset-btn { display: block; width: 100%; margin-top: 8px; min-height: 38px; border-radius: 10px; border: 1px dashed rgba(180, 60, 40, 0.4); background: rgba(255, 240, 236, 0.6); color: #a3311f; font-size: 12px; font-weight: 900; cursor: pointer; }
+      .reset-btn[data-armed="1"] { background: #c7442f; color: #fff; border-style: solid; }
+      .status-line { margin: 6px 0 0; font-size: 11.5px; font-weight: 700; color: var(--ink-soft); line-height: 1.45; text-align: center; }
+      .status-line.ok { color: #17705f; }
+      .help-list { display: grid; gap: 7px; margin: 6px 0 8px; }
+      .help-item { background: rgba(255, 255, 255, 0.62); border: 1px solid rgba(90, 52, 24, 0.1); border-radius: 14px; padding: 9px 11px; }
+      .help-item strong { display: block; font-size: 13px; font-weight: 900; margin-bottom: 2px; }
+      .help-item span { display: block; font-size: 12px; font-weight: 600; color: var(--ink-soft); line-height: 1.52; word-break: keep-all; }
+      .help-item .keys { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+      .kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; border: 1px solid rgba(80, 45, 20, 0.25); background: #fff9ec; font-size: 11px; font-weight: 900; color: var(--ink); }
+      .updates-scroll { max-height: min(58vh, 420px); overflow-y: auto; padding-right: 4px; margin-bottom: 4px; }
+      .updates-entry { padding: 10px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.62); border: 1px solid rgba(90, 52, 24, 0.1); margin-bottom: 8px; }
+      .updates-entry time { font-size: 11px; font-weight: 900; color: var(--coral-deep); }
+      .updates-entry h3 { margin: 2px 0 6px; font-size: 14px; font-weight: 900; }
+      .updates-entry ul { margin: 0; padding-left: 17px; display: grid; gap: 4px; }
+      .updates-entry li { font-size: 12px; font-weight: 600; color: var(--ink-soft); line-height: 1.52; word-break: keep-all; }
+      .records-summary { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+      .records-stages { display: grid; gap: 5px; margin-bottom: 10px; }
+      .rec-stage-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 11px; background: rgba(255, 255, 255, 0.62); border: 1px solid rgba(90, 52, 24, 0.09); font-size: 12.5px; font-weight: 800; }
+      .rec-stage-row .stars { margin: 0; min-height: 0; gap: 1px; }
+      .rec-stage-row .star-icon { width: 18px; height: 18px; animation: none; transform: none; }
+      .rec-section-title { font-size: 12.5px; font-weight: 900; color: var(--ink); margin: 12px 0 5px; display: flex; justify-content: space-between; align-items: center; }
+      .rec-section-title small { font-size: 11px; font-weight: 700; color: var(--ink-dim); }
+      .board { display: grid; gap: 4px; }
+      .board-row { display: grid; grid-template-columns: 24px 1fr auto; gap: 6px; align-items: center; padding: 6px 9px; border-radius: 10px; background: rgba(255, 255, 255, 0.58); border: 1px solid rgba(90, 52, 24, 0.08); font-size: 12px; font-weight: 700; color: var(--ink-soft); }
+      .board-row .rank { font-weight: 900; color: #a36600; text-align: center; }
+      .board-row .board-score { font-weight: 900; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+      .board-row.first { background: #fff2cd; border-color: rgba(190, 122, 20, 0.25); }
+      .board-empty { font-size: 12px; font-weight: 600; color: var(--ink-dim); padding: 7px 9px; background: rgba(255, 255, 255, 0.42); border-radius: 10px; text-align: center; }
+      .records-hero { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; margin-bottom: 9px; }
+      .records-hero div { background: rgba(255, 255, 255, 0.62); border: 1px solid rgba(90, 52, 24, 0.1); border-radius: 12px; padding: 8px 10px; }
+      .records-hero span { display: block; font-size: 10.5px; font-weight: 800; color: var(--ink-dim); }
+      .records-hero strong { font-size: 15px; font-weight: 900; color: var(--ink); }
+
+      /* ---------- responsive ---------- */
+      @media (max-width: 820px) {
+        .title-overlay {
+          justify-content: center;
+          align-items: flex-end;
+          padding: 12px 12px max(12px, env(safe-area-inset-bottom));
+          background: linear-gradient(180deg, rgba(32, 18, 48, 0.08) 0%, rgba(32, 18, 48, 0.34) 40%, rgba(32, 18, 48, 0.62) 100%);
+        }
+        .title-card { width: min(100%, 460px); padding: 18px 18px 14px; border-radius: 24px; }
+        .title-card h1 { font-size: 38px; }
+        .howto { gap: 5px; }
+        .howto li { padding: 6px 8px; }
+      }
+      @media (max-width: 420px) {
+        .panel { padding: 18px 15px 15px; border-radius: 22px; }
+        .title-card { padding: 16px 14px 12px; }
+        .title-card h1 { font-size: 34px; }
+        .title-sub { font-size: 12px; margin-bottom: 7px; }
+        .tagline { font-size: 12.5px; margin-bottom: 9px; }
+        .howto strong { font-size: 12px; }
+        .howto span.howto-sub { font-size: 10.5px; }
+        .howto-icon { flex-basis: 30px; width: 30px; height: 30px; border-radius: 9px; }
+        .howto-icon svg { width: 17px; height: 17px; }
+        .stats-grid { grid-template-columns: repeat(2, 1fr); }
+        .stats-grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+        .run-btn.fan { flex-basis: 92px; min-height: 62px; }
+        .run-btn.tilt { min-height: 54px; font-size: 11.5px; }
+        .keycap { display: none; }
+        .star-icon { width: 36px; height: 36px; }
+        .result-hero strong { font-size: 33px; }
+        .vol-row { grid-template-columns: 46px 1fr 42px; }
+      }
+      @media (max-height: 560px) and (orientation: landscape) {
+        .overlay { padding-top: 8px; padding-bottom: 8px; align-items: flex-start; }
+        .center-overlay { align-items: center; }
+        .panel { padding: 14px 16px 13px; border-radius: 20px; }
+        .panel h2 { font-size: 20px; }
+        .panel-desc { margin-bottom: 7px; font-size: 11.5px; }
+        .star-icon { width: 32px; height: 32px; }
+        .stars { min-height: 34px; margin-bottom: 2px; }
+        .result-hero strong { font-size: 27px; }
+        .result-hero { margin-bottom: 4px; }
+        .stats-grid { margin-bottom: 6px; }
+        .stat-cell { padding: 4px 3px; }
+        .stat-cell dd { font-size: 13px; }
+        .objectives { margin-bottom: 6px; padding: 6px 8px; gap: 3px; }
+        .objectives li { font-size: 11px; }
+        .results-primary { min-height: 44px; font-size: 14.5px; }
+        .btn { min-height: 38px; font-size: 13px; }
+        .results-sub-actions .btn { min-height: 34px; font-size: 11.5px; }
+        .title-overlay { align-items: center; padding-left: clamp(12px, 5vw, 60px); background: linear-gradient(90deg, rgba(32,18,48,.38), rgba(32,18,48,0) 68%); }
+        .title-card { max-width: 390px; padding: 13px 16px 11px; max-height: 100%; }
+        .title-card h1 { font-size: 30px; }
+        .title-sub { font-size: 11px; padding: 3px 10px; margin-bottom: 5px; }
+        .tagline { font-size: 11.5px; margin-bottom: 6px; }
+        .howto { display: none; }
+        .title-badges { margin-bottom: 5px; }
+        .title-actions .btn-primary { min-height: 44px; font-size: 15px; }
+        .mode-grid { grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 5px; }
+        .mode-btn { padding: 6px 7px; border-radius: 11px; }
+        .mode-btn strong { font-size: 11.5px; }
+        .mode-btn span { font-size: 9.5px; }
+        .progress-line { margin-bottom: 6px; }
+        .updates-scroll { max-height: 180px; }
+        .run-btn.tilt { min-height: 46px; font-size: 11px; }
+        .run-btn.fan { min-height: 52px; flex-basis: 92px; font-size: 11px; }
+        .icon-btn { width: 38px; height: 38px; }
+        .stage-list { gap: 5px; margin: 7px 0 6px; }
+        .stage-card { padding: 7px 9px; gap: 8px; grid-template-columns: 36px 1fr auto; }
+        .stage-num { width: 34px; height: 34px; font-size: 14px; border-radius: 10px; }
+        .stage-info strong { font-size: 12.5px; }
+        .stage-info span { font-size: 10px; }
+        .stage-detail { margin-bottom: 6px; padding: 7px 9px; font-size: 11px; }
+        .stage-actions .btn-primary { min-height: 42px; font-size: 14px; }
+        .title-card .key-hint { display: none; }
+        .title-card .progress-line { margin-bottom: 4px; }
+        .modal-panel { width: min(100%, 620px); }
+        .help-list { grid-template-columns: repeat(2, 1fr); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .btn-pulse { animation: none !important; }
+        .star-icon.filled { animation: none; }
+        * { scroll-behavior: auto !important; }
+      }
+    </style>
+  </head>
+  <body data-scene="title">
+    <canvas id="game" aria-label="줄 위의 광대 — 하늘 줄타기 게임 화면"></canvas>
+
+    <!-- 플레이 중 DOM 조작 버튼 -->
+    <div id="play-ui" hidden>
+      <div class="play-top-actions">
+        <button id="play-mute-btn" class="icon-btn" type="button" aria-label="소리 끄기" aria-pressed="false">
+          <svg id="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor" stroke="none" />
+            <path d="M16.5 8.5a5 5 0 0 1 0 7" />
+            <path d="M19 6a8.5 8.5 0 0 1 0 12" />
+          </svg>
+          <svg id="icon-sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+            <path d="M4 9v6h4l5 4V5L8 9H4Z" fill="currentColor" stroke="none" />
+            <path d="M16.5 9.5l5 5" />
+            <path d="M21.5 9.5l-5 5" />
+          </svg>
+        </button>
+        <button id="play-pause-btn" class="icon-btn" type="button" aria-label="일시정지 (Esc)">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4.5" height="14" rx="1.6" /><rect x="13.5" y="5" width="4.5" height="14" rx="1.6" /></svg>
+        </button>
+      </div>
+      <div class="run-controls">
+        <button id="btn-left" class="run-btn tilt left" type="button" aria-label="왼쪽으로 기울이기 (왼쪽 화살표 또는 A)" aria-pressed="false">
+          <span class="arrow" aria-hidden="true">◀</span>
+          <span>왼쪽 <span class="keycap">←</span></span>
+        </button>
+        <button id="btn-fan" class="run-btn fan" type="button" aria-label="부채질 (Space) — 충전 3" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 20V9" /><path d="M12 9C9.2 8.6 6.6 7.1 5 4.4c3.7-.5 6.4 1 7 4.6Z" fill="currentColor" fill-opacity=".28" /><path d="M12 9c2.8-.4 5.4-1.9 7-4.6-3.7-.5-6.4 1-7 4.6Z" fill="currentColor" fill-opacity=".28" /><path d="M12 9c-.6-2.6-.2-5.2 1.1-7.4" opacity=".55" />
+          </svg>
+          <span>부채질 <span class="keycap">Space</span></span>
+          <span class="fan-count" id="btn-fan-count">✦ 3</span>
+        </button>
+        <button id="btn-right" class="run-btn tilt right" type="button" aria-label="오른쪽으로 기울이기 (오른쪽 화살표 또는 D)" aria-pressed="false">
+          <span class="arrow" aria-hidden="true">▶</span>
+          <span>오른쪽 <span class="keycap">→</span></span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 타이틀 -->
+    <section id="title-screen" class="overlay title-overlay" aria-labelledby="game-title">
+      <div class="title-card">
+        <p class="eyebrow">전통 줄타기 물리 밸런스</p>
+        <h1 id="game-title">줄 위의 <span class="accent">광대</span></h1>
+        <span class="title-sub">하늘 줄타기</span>
+        <p class="tagline">한 자루 부채로 균형을 잡고, 축제의 줄을 끝까지 걸어라!</p>
+        <ul class="howto">
+          <li>
+            <span class="howto-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16" /><path d="M8 8l-4 4 4 4" /><path d="M16 8l4 4-4 4" /></svg>
+            </span>
+            <div><strong>← → 를 눌러 몸을 기울여 균형을 잡아요</strong><span class="howto-sub">기울기 미터를 0 근처에 두고, 떨어지는 쪽의 반대를 눌러요</span></div>
+          </li>
+          <li>
+            <span class="howto-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h11a3 3 0 1 0-3-3" /><path d="M3 12h15a3 3 0 1 1-3 3" /><path d="M3 16h7" /></svg>
+            </span>
+            <div><strong>돌풍이 오면 반대로 버티고, Space 부채질로 되돌려요</strong><span class="howto-sub">부채질은 충전 3칸, 부채를 주우면 다시 채워져요</span></div>
+          </li>
+          <li>
+            <span class="howto-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.4 5.9.8-4.3 4.2 1 5.9L12 16.5 6.8 19.3l1-5.9L3.5 9.2l5.9-.8L12 3Z" /></svg>
+            </span>
+            <div><strong>복주머니를 줍고 별을 모아 칭호를 얻어요</strong><span class="howto-sub">무대마다 별 3개, 모두 모으면 별 15개!</span></div>
+          </li>
+        </ul>
+        <div class="title-badges">
+          <span class="title-chip" id="title-rank-title">줄 위의 새내기</span>
+          <span class="star-chip" id="title-star-count">★ 0 / 15</span>
+        </div>
+        <p class="progress-line">
+          <span class="progress-label">최고 기록</span>
+          <strong id="title-best">아직 기록이 없어요</strong>
+          <span class="progress-sub" id="title-best-sub">첫 줄에 올라가 볼까요?</span>
+        </p>
+        <div class="title-actions">
+          <button id="play-stages-btn" class="btn btn-primary btn-pulse" type="button">
+            <span>축제 공연 시작</span>
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+          </button>
+        </div>
+        <div class="mode-grid">
+          <button id="mode-endless-btn" class="mode-btn" type="button">
+            <strong><span class="dot" style="background:#f26b4e"></span>끝없는 줄</strong>
+            <span>하트 3개로 한계까지! 최고 거리 도전</span>
+          </button>
+          <button id="mode-daily-btn" class="mode-btn" type="button">
+            <strong><span class="dot" style="background:#3d3a78"></span>오늘의 바람</strong>
+            <span id="daily-sub">오늘은 모두 같은 바람이 불어요</span>
+          </button>
+          <button id="mode-relay-btn" class="mode-btn" type="button">
+            <strong><span class="dot" style="background:#2f9d8b"></span>이어달리기</strong>
+            <span>2명이 번갈아 도전! 합산 점수 대결</span>
+          </button>
+          <button id="records-btn" class="mode-btn" type="button">
+            <strong><span class="dot" style="background:#e0a21a"></span>내 기록</strong>
+            <span>무대 별 · 최고 기록 · 순위표</span>
+          </button>
+        </div>
+        <div class="title-links">
+          <button id="help-btn" class="link-btn" type="button">도움말</button>
+          <button id="settings-btn" class="link-btn" type="button">설정</button>
+          <button id="updates-btn" class="link-btn" type="button">업데이트 내역</button>
+        </div>
+        <p class="key-hint">Enter · Space로도 시작할 수 있어요</p>
+      </div>
+    </section>
+
+    <!-- 무대 선택 -->
+    <section id="stage-screen" class="overlay center-overlay" aria-labelledby="stage-title" hidden>
+      <div class="panel stage-panel" role="dialog" aria-modal="true">
+        <p class="eyebrow">축제 공연</p>
+        <h2 id="stage-title">무대를 골라 주세요</h2>
+        <p class="panel-desc">줄을 끝까지 건너면 다음 무대가 열려요. 별 3개(완주 · 복주머니 목표 · 무실족)에 도전!</p>
+        <div id="stage-list" class="stage-list" role="listbox" aria-label="무대 목록"></div>
+        <div id="stage-detail" class="stage-detail"></div>
+        <div class="stage-actions">
+          <button id="stage-start-btn" class="btn btn-primary btn-pulse" type="button"><span id="stage-start-label">이 무대 공연 시작</span></button>
+          <button id="stage-home-btn" class="btn btn-ghost" type="button">처음으로</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 일시정지 -->
+    <section id="pause-screen" class="overlay center-overlay" aria-labelledby="pause-title" hidden>
+      <div class="panel" role="dialog" aria-modal="true">
+        <p class="eyebrow">잠시 멈춤</p>
+        <h2 id="pause-title">줄 위에서 숨 고르기</h2>
+        <p class="panel-desc" id="pause-desc">숨을 고르고 다시 균형을 잡아요.</p>
+        <div class="btn-row col">
+          <button id="resume-btn" class="btn btn-primary btn-pulse" type="button">계속하기</button>
+          <button id="restart-pause-btn" class="btn btn-ghost" type="button">처음부터 다시</button>
+          <button id="pause-exit-btn" class="btn btn-text" type="button">무대 선택</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 결과 -->
+    <section id="results-screen" class="overlay center-overlay" aria-labelledby="results-title" hidden>
+      <div class="panel results-panel" id="results-panel" role="dialog" aria-modal="true">
+        <p class="eyebrow" id="results-eyebrow">공연 성공!</p>
+        <h2 id="results-title">마을 입구</h2>
+        <p class="panel-desc" id="results-sub"></p>
+        <div class="stars" id="result-stars" role="img" aria-label="별 0개">
+          <svg class="star-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5 6.1 20.6l1.2-6.5L2.5 9.5l6.6-.9 2.9-6Z" /></svg>
+          <svg class="star-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5 6.1 20.6l1.2-6.5L2.5 9.5l6.6-.9 2.9-6Z" /></svg>
+          <svg class="star-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.5 6.1 20.6l1.2-6.5L2.5 9.5l6.6-.9 2.9-6Z" /></svg>
+        </div>
+        <div class="result-badges" id="results-badges"></div>
+        <div class="result-hero">
+          <span class="score-label" id="results-score-label">이번 판 점수</span>
+          <strong id="results-score">0</strong>
+        </div>
+        <dl class="stats-grid" id="results-stats"></dl>
+        <ul class="objectives" id="results-objectives" hidden></ul>
+        <div id="results-extra"></div>
+        <p class="unlock-note" id="results-note" hidden></p>
+        <div class="results-actions">
+          <button id="results-primary" class="btn btn-primary btn-pulse results-primary" type="button">
+            <span id="results-primary-label">한 번 더</span>
+            <span class="results-primary-sub" id="results-primary-sub" hidden></span>
+          </button>
+          <div class="results-sub-actions">
+            <button id="results-secondary" class="btn btn-ghost" type="button" hidden>다시 도전</button>
+            <button id="results-extra-btn" class="btn btn-ghost" type="button" hidden>기록 보기</button>
+            <button id="results-home" class="btn btn-ghost" type="button">처음으로</button>
+          </div>
+        </div>
+        <p class="key-hint" id="results-keyhint">Enter로 계속 · Esc로 돌아가기</p>
+      </div>
+    </section>
+
+    <!-- 도움말 -->
+    <section id="help-screen" class="overlay center-overlay" aria-labelledby="help-title" hidden>
+      <div class="panel modal-panel" role="dialog" aria-modal="true">
+        <p class="eyebrow">도움말</p>
+        <h2 id="help-title">줄 위의 광대 사용법</h2>
+        <div class="help-list">
+          <div class="help-item">
+            <strong>① 기울이기 — 균형의 기본</strong>
+            <span>몸이 오른쪽으로 기울면 왼쪽을 눌러 되돌려요. 너무 세게 오래 누르면 반대로 넘어지니 짧게 톡톡 치는 게 요령!</span>
+            <span class="keys"><span class="kbd">←</span><span class="kbd">→</span><span class="kbd">A</span><span class="kbd">D</span><span class="kbd">화면 왼쪽/오른쪽 버튼</span></span>
+          </div>
+          <div class="help-item">
+            <strong>② 부채질 — 한 번에 되돌리기</strong>
+            <span>충전을 1칸 써서 기울기의 반대로 강하게 밀어 줘요. 충전은 3칸, 부채 아이템을 주우면 회복되고 가득 찬 상태에서 주우면 +100점!</span>
+            <span class="keys"><span class="kbd">Space</span><span class="kbd">부채질 버튼</span></span>
+          </div>
+          <div class="help-item">
+            <strong>③ 돌풍과 줄 쏠림</strong>
+            <span>돌풍이 오기 전 화살표와 북소리로 예고해요. 돌풍이 부는 동안 반대쪽으로 버티세요. 줄은 구간마다 한쪽으로 천천히 쏠려요.</span>
+          </div>
+          <div class="help-item">
+            <strong>④ 복주머니·부채 줍기</strong>
+            <span>줄 아래 왼쪽·오른쪽에 걸린 아이템은 <b>그쪽으로 살짝 기울이며 지나가는 순간</b> 주워져요. 욕심내다 넘어지지 않게!</span>
+          </div>
+          <div class="help-item">
+            <strong>⑤ 하트·별·칭호</strong>
+            <span>넘어지면 하트가 1개 줄고 같은 자리에서 잠시 무풍으로 다시 시작해요. 하트 3개를 다 쓰면 실패! 무대 별 3개: ①완주 ②복주머니 목표 ③무실족(한 번도 안 넘어짐). 별을 모으면 칭호가 바뀌어요.</span>
+          </div>
+          <div class="help-item">
+            <strong>⑥ 모드</strong>
+            <span><b>축제 공연</b>은 5개 무대, <b>끝없는 줄</b>은 갈수록 빨라지고 거세지는 바람 속 최고 거리 도전, <b>오늘의 바람</b>은 날짜마다 모두 같은 바람으로 겨루는 일일 챌린지, <b>이어달리기</b>는 같은 바람으로 2명이 번갈아 도전해 합산 점수를 겨뤄요.</span>
+          </div>
+        </div>
+        <div class="help-item" style="background:#fff2d0">
+          <strong>초보자 팁</strong>
+          <span>기울기 미터의 안전 구간(가운데 초록)을 벗어나면 화면이 붉게 물들어요. 위험할 때 바로 부채질! 무대 1에서는 코치가 하나씩 알려 줘요.</span>
+        </div>
+        <button id="help-close-btn" class="btn btn-primary btn-pulse" type="button">알겠어요!</button>
+      </div>
+    </section>
+
+    <!-- 내 기록 -->
+    <section id="records-screen" class="overlay center-overlay" aria-labelledby="records-title" hidden>
+      <div class="panel modal-panel" role="dialog" aria-modal="true">
+        <p class="eyebrow">내 기록</p>
+        <h2 id="records-title">광대의 발자취</h2>
+        <div id="records-body"></div>
+        <button id="records-close-btn" class="btn btn-primary" type="button">닫기</button>
+      </div>
+    </section>
+
+    <!-- 설정 -->
+    <section id="settings-screen" class="overlay center-overlay" aria-labelledby="settings-title" hidden>
+      <div class="panel modal-panel" role="dialog" aria-modal="true">
+        <p class="eyebrow">내 기기에 맞추기</p>
+        <h2 id="settings-title">설정</h2>
+        <div class="setting-block">
+          <h3>소리 볼륨</h3>
+          <p class="setting-desc">전체 · 음악 · 효과음을 따로 조절할 수 있어요.</p>
+          <div class="vol-row"><label for="vol-master">전체</label><input id="vol-master" type="range" min="0" max="100" step="5" value="90" /><span id="vol-master-val" class="vol-val">90%</span></div>
+          <div class="vol-row"><label for="vol-music">음악</label><input id="vol-music" type="range" min="0" max="100" step="5" value="70" /><span id="vol-music-val" class="vol-val">70%</span></div>
+          <div class="vol-row"><label for="vol-sfx">효과음</label><input id="vol-sfx" type="range" min="0" max="100" step="5" value="95" /><span id="vol-sfx-val" class="vol-val">95%</span></div>
+        </div>
+        <div class="setting-block">
+          <h3>접근성 · 연출</h3>
+          <p class="setting-desc">연출 줄이기를 켜면 화면 흔들림·파티클·가랜드 흔들림을 줄여요.</p>
+          <div class="toggle-grid">
+            <button id="toggle-fx" class="toggle-btn" type="button" aria-pressed="false">연출 줄이기</button>
+            <button id="settings-mute-btn" class="toggle-btn" type="button" aria-pressed="false">소리 끄기</button>
+          </div>
+        </div>
+        <div class="setting-block">
+          <h3>기록 관리</h3>
+          <p class="setting-desc">무대 별·칭호·최고 기록·순위표·설정을 이 브라우저에서 모두 지워요.</p>
+          <button id="reset-records-btn" class="reset-btn" type="button">전체 기록 초기화</button>
+          <p id="settings-status" class="status-line"></p>
+        </div>
+        <button id="settings-close-btn" class="btn btn-primary" type="button">닫기</button>
+      </div>
+    </section>
+
+    <!-- 업데이트 내역 -->
+    <section id="updates-screen" class="overlay center-overlay" aria-labelledby="updates-title" hidden>
+      <div class="panel modal-panel" role="dialog" aria-modal="true">
+        <p class="eyebrow">기록</p>
+        <h2 id="updates-title">업데이트 내역</h2>
+        <div class="updates-scroll" tabindex="0">
+          <article class="updates-entry">
+            <time datetime="2026-12-20">2026-12-20</time>
+            <h3>줄 위의 광대 — 하늘 줄타기 첫 제작</h3>
+            <ul>
+              <li>한 손으로 균형을 잡으며 축제의 줄을 끝까지 걷는 <strong>물리 밸런스 아케이드</strong>를 만들었습니다. 넘어지면 하트가 줄고, 하트 3개를 다 쓰면 실패해요.</li>
+              <li>기울기 물리(도립진자)를 직접 계산해, 짧게 톡톡 치는 조작과 <strong>부채질</strong>(충전 3칸)의 손맛을 살폈습니다.</li>
+              <li><strong>축제 공연 5개 무대</strong>: 마을 입구 · 장터 오르막 · 느티나무 광장 · 강나루 바람길 · 보름달 축제. 무대마다 별 3개(완주 · 복주머니 목표 · 무실족), 총 15개 별과 5단계 칭호.</li>
+              <li><strong>끝없는 줄</strong>(하트 3개 무한 도전·상위 5개 기록), <strong>오늘의 바람</strong>(날짜 시드로 모두 같은 바람, 3가지 바람 변형), <strong>이어달리기</strong>(같은 바람으로 2명이 번갈아 합산 점수 대결)를 넣었습니다.</li>
+              <li>돌풍 예고 화살표·줄 쏠림·왼쪽/오른쪽에 걸린 복주머니와 부채 아이템, 5개 무대의 노을·장터·광장·강나루·보름달 배경을 Canvas 2D와 WebAudio 합성만으로 그렸습니다.</li>
+              <li>키보드(← → / A D, Space, Esc·P, M)와 화면 버튼(왼쪽·부채질·오른쪽)을 지원하고, 모바일 세로·가로 화면과 뒤로가기 이동, 소리 3종 볼륨, 연출 줄이기, 도움말, 내 기록, 업데이트 내역을 넣었습니다.</li>
+              <li>홈 화면에 설치해 오프라인에서도 실행할 수 있게 했습니다(PWA).</li>
+            </ul>
+          </article>
+        </div>
+        <button id="updates-close-btn" class="btn btn-primary" type="button">닫기</button>
+      </div>
+    </section>
+
+    <div id="live-region" class="sr-only" aria-live="polite"></div>
+    <script type="module" src="game.js"></script>
+  </body>
+</html>

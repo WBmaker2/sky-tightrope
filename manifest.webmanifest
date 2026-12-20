@@ -1,0 +1,19 @@
+{
+  "name": "줄 위의 광대 — 하늘 줄타기",
+  "short_name": "줄 위의 광대",
+  "description": "한 자루 부채로 균형을 잡고 축제의 줄을 끝까지 걷는 물리 밸런스 아케이드",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#241638",
+  "theme_color": "#2a1a3a",
+  "categories": ["games", "education", "entertainment"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

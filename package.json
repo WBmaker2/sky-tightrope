@@ -1,0 +1,10 @@
+{
+  "name": "sky-tightrope",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "줄 위의 광대 — 하늘 줄타기: 물리 밸런스 아케이드",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  }
+}
