@@ -443,6 +443,23 @@ export function createAudioEngine() {
       toneOn(sfxBus, ac.currentTime + 0.005, 520, 0.09, 0.07, "sine");
       toneOn(sfxBus, ac.currentTime + 0.08, 390, 0.11, 0.06, "sine");
     },
+    creak() {
+      // 위험 구간에서 줄이 삐걱거리는 소리 (낮은 톱니 + 좁은 대역 소음)
+      if (!ac) return;
+      const t = ac.currentTime + 0.004;
+      pitchDrop(sfxBus, t, 190, 128, 0.22, 0.045, "sawtooth");
+      pitchDrop(sfxBus, t + 0.07, 150, 104, 0.2, 0.035, "triangle");
+      noiseOn(sfxBus, t, 0.16, 0.03, "bandpass", 520, 380, 3.2);
+    },
+    heart() {
+      // 아슬아슬할 때 두근거림 (쿵-쿵)
+      if (!ac) return;
+      const t = ac.currentTime + 0.004;
+      for (const [dt, f0, f1, v] of [[0, 78, 46, 0.17], [0.15, 66, 40, 0.12]]) {
+        pitchDrop(sfxBus, t + dt, f0, f1, 0.13, v, "sine");
+        noiseOn(sfxBus, t + dt, 0.07, v * 0.35, "lowpass", 160, 90, 0.7);
+      }
+    },
     resume() {
       if (!ac) return;
       toneOn(sfxBus, ac.currentTime + 0.005, 392, 0.09, 0.07, "sine");
@@ -527,8 +544,13 @@ export function createAudioEngine() {
     }
   }
 
+  function isSupported() {
+    return !!(typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext));
+  }
+
   return {
     ensure,
+    isSupported,
     startMenu,
     startRun,
     stopMusic,
@@ -541,6 +563,7 @@ export function createAudioEngine() {
     suspendAudio,
     resumeAudio,
     debugState: () => ({
+      supported: isSupported(),
       created: !!ac,
       state: ac ? ac.state : "none",
       muted,

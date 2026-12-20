@@ -19,7 +19,7 @@ export const PHYS = Object.freeze({
   FAN_BONUS: 100,
 });
 
-const MODES = ["stage", "endless", "daily", "relay"];
+const MODES = ["stage", "endless", "daily", "weekly", "relay", "practice", "coop"];
 
 export function clamp(v, lo, hi) {
   return Math.min(hi, Math.max(lo, v));
@@ -60,6 +60,25 @@ export function dailySeed(dateKey) {
   return hashString("sky-tightrope-daily:" + dateKey);
 }
 
+/** ISO 주차 키 (YYYY-Www) — 월요일 시작, 기기 로컬 날짜 기준 */
+export function weeklyKey(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  const day = t.getUTCDay() || 7;
+  t.setUTCDate(t.getUTCDate() + 4 - day);
+  const yearStart = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+  const week = Math.ceil(((t - yearStart) / 86400000 + 1) / 7);
+  return `${t.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
+}
+export function weeklySeed(weekKey) {
+  return hashString("sky-tightrope-weekly:" + weekKey);
+}
+export function yesterdayKey(dateKey) {
+  const [y, m, d] = String(dateKey).split("-").map(Number);
+  const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1, (d || 1) - 1));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+}
+
 export const DAILY_VARIANTS = Object.freeze([
   { key: "gentle", name: "잔바람", desc: "돌풍이 드물고 부드러워요. 안정적으로 멀리 가 보세요.", gapMul: 1.16, strMul: 0.9, biasMul: 0.85 },
   { key: "fierce", name: "사나운 바람", desc: "돌풍이 강하고 잦아요. 부채질을 아껴 쓰세요.", gapMul: 0.86, strMul: 1.15, biasMul: 1.12 },
@@ -75,25 +94,31 @@ export function dailyModifier(seed) {
  * (무대는 고정, 끝없는 줄/데일리/이어달리기는 거리에 따라 난도가 오른다)
  */
 export function paramsAt(run, dist) {
-  if (run.mode === "stage" && run.stage) {
+  const mo = run.mods || {};
+  const cm = Number.isFinite(mo.controlMul) ? mo.controlMul : 1;
+  const sm = Number.isFinite(mo.stabilityMul) ? mo.stabilityMul : 1;
+  const gm = Number.isFinite(mo.gustMul) ? mo.gustMul : 1;
+  const bm = Number.isFinite(mo.biasMul) ? mo.biasMul : 1;
+  if (run.stage) {
     const st = run.stage;
     return {
       speed: st.speed,
-      stability: st.stability,
-      control: st.control,
+      stability: st.stability * sm,
+      control: st.control * cm,
       damping: st.damping,
-      biasAmp: st.biasAmp,
+      biasAmp: st.biasAmp * bm,
       biasFreq: st.biasFreq,
       gustGap: st.gustGap,
-      gustMin: st.gustMin,
-      gustMax: st.gustMax,
+      gustMin: st.gustMin * gm,
+      gustMax: st.gustMax * gm,
       gustLen: st.gustLen,
     };
   }
   const d = Math.max(0, dist);
-  if (run.mode === "daily") {
+  let p;
+  if (run.mode === "daily" || run.mode === "weekly") {
     const mod = run.dailyMod || DAILY_VARIANTS[0];
-    return {
+    p = {
       speed: 4.5 + Math.min(2.1, d / 230),
       stability: 1.42 + Math.min(0.38, d / 1000),
       control: 3.05,
@@ -105,9 +130,8 @@ export function paramsAt(run, dist) {
       gustMax: (0.74 + Math.min(0.34, d / 1100)) * mod.strMul,
       gustLen: 6.4 + Math.min(1.2, d / 550),
     };
-  }
-  if (run.mode === "relay") {
-    return {
+  } else if (run.mode === "relay") {
+    p = {
       speed: 4.4 + Math.min(2.0, d / 240),
       stability: 1.4 + Math.min(0.36, d / 1000),
       control: 3.05,
@@ -119,20 +143,26 @@ export function paramsAt(run, dist) {
       gustMax: 0.7 + Math.min(0.34, d / 1100),
       gustLen: 6.2 + Math.min(1.2, d / 550),
     };
+  } else {
+    p = {
+      speed: 4.3 + Math.min(2.4, d / 210),
+      stability: 1.35 + Math.min(0.45, d / 900),
+      control: 3.05,
+      damping: 0.77,
+      biasAmp: 0.14 + Math.min(0.32, d / 1000),
+      biasFreq: 0.07 + Math.min(0.035, d / 4000),
+      gustGap: Math.max(11.5, 26 - d / 32),
+      gustMin: 0.52 + Math.min(0.26, d / 1500),
+      gustMax: 0.68 + Math.min(0.36, d / 1100),
+      gustLen: 6.0 + Math.min(1.4, d / 500),
+    };
   }
-  // endless (기본)
-  return {
-    speed: 4.3 + Math.min(2.4, d / 210),
-    stability: 1.35 + Math.min(0.45, d / 900),
-    control: 3.05,
-    damping: 0.77,
-    biasAmp: 0.14 + Math.min(0.32, d / 1000),
-    biasFreq: 0.07 + Math.min(0.035, d / 4000),
-    gustGap: Math.max(11.5, 26 - d / 32),
-    gustMin: 0.52 + Math.min(0.26, d / 1500),
-    gustMax: 0.68 + Math.min(0.36, d / 1100),
-    gustLen: 6.0 + Math.min(1.4, d / 500),
-  };
+  p.stability *= sm;
+  p.control *= cm;
+  p.biasAmp *= bm;
+  p.gustMin *= gm;
+  p.gustMax *= gm;
+  return p;
 }
 
 export function scoreOf(run) {
@@ -247,7 +277,8 @@ function collectItem(run, it) {
     run.events.push({ type: "pouch", at: it.at, side: it.side, count: run.pouchCount, bonus: PHYS.POUCH_SCORE });
   } else {
     run.fanPickups++;
-    if (run.fanCharge < PHYS.FAN_MAX) {
+    const fmax = run.fanMax || PHYS.FAN_MAX;
+    if (run.fanCharge < fmax) {
       run.fanCharge++;
       run.events.push({ type: "fanPickup", at: it.at, side: it.side, charge: run.fanCharge, bonus: 0 });
     } else {
@@ -257,22 +288,42 @@ function collectItem(run, it) {
   }
 }
 
+/** 추락 원인 추정: gust(돌풍) · over(과보정) · bias(쏠림) · balance(균형 상실) */
+export function fallReasonOf(run) {
+  const dir = run.x >= 0 ? 1 : -1;
+  const wind = run.windNow || 0;
+  const bias = run.biasNow || 0;
+  if (Math.abs(wind) > 0.14 && Math.sign(wind) === dir) return "gust";
+  if (run.lastInputDir === dir && run.lastInputAge <= 0.26) return "over";
+  if (Math.abs(bias) > 0.16 && Math.sign(bias) === dir) return "bias";
+  if (Math.abs(wind) > 0.14) return "gust";
+  return "balance";
+}
+
 function beginFall(run) {
-  run.hearts = Math.max(0, run.hearts - 1);
+  const reason = fallReasonOf(run);
+  const side = run.x >= 0 ? 1 : -1;
+  if (!run.noFail) run.hearts = Math.max(0, run.hearts - 1);
   run.falls++;
   run.status = "falling";
   run.fallTimer = 0;
-  run.fallSide = run.x >= 0 ? 1 : -1;
+  run.fallSide = side;
   run.v = 0;
   run.input = 0;
   run.warn = null;
   run.active = null;
-  run.events.push({ type: "fall", side: run.fallSide, hearts: run.hearts, distance: run.distance });
+  run._closeArmed = false;
+  const log = { distance: Math.round(run.distance * 10) / 10, reason, side, at: Math.round(run.time * 10) / 10 };
+  run.lastFall = log;
+  if (!Array.isArray(run.fallLog)) run.fallLog = [];
+  run.fallLog.push(log);
+  if (run.fallLog.length > 8) run.fallLog.shift();
+  run.events.push({ type: "fall", side, hearts: run.hearts, distance: run.distance, reason });
 }
 
 function resolveFall(run) {
   run.fallTimer = 0;
-  if (run.hearts > 0) {
+  if (run.hearts > 0 || run.noFail) {
     run.status = "running";
     run.x = 0;
     run.v = 0;
@@ -280,10 +331,14 @@ function resolveFall(run) {
     run.fanCooldown = 0;
     run.warn = null;
     run.active = null;
+    if (run.mode === "practice") {
+      run.fanCharge = run.fanMax || PHYS.FAN_MAX;
+      run.fanRegen = 0;
+    }
     for (const g of run.gusts) {
       if (run.distance >= g.at && run.distance < g.at + g.len) g.skipped = true;
     }
-    run.events.push({ type: "respawn", distance: run.distance, hearts: run.hearts });
+    run.events.push({ type: "respawn", distance: run.distance, hearts: run.hearts, noFail: !!run.noFail });
   } else {
     run.status = "ended";
     run.endReason = "fell";
@@ -300,7 +355,7 @@ function stepOnce(run, h) {
   run.stability = p.stability;
 
   ensureGusts(run);
-  if (run.mode !== "stage") ensureItems(run);
+  if (run.mode !== "stage" && !run.noItems) ensureItems(run);
 
   // 돌풍 예고/발동 상태
   const warnDist = p.speed * PHYS.WARN_LEAD;
@@ -326,11 +381,34 @@ function stepOnce(run, h) {
   const wind = active && !graceOn ? active.dir * active.strength : 0;
   const bias = graceOn ? 0 : p.biasAmp * Math.sin(run.distance * p.biasFreq + run.biasPhase);
   const u = clamp(run.input || 0, -1, 1);
+  if (u !== 0) {
+    run.lastInputDir = u > 0 ? 1 : -1;
+    run.lastInputAge = 0;
+  } else if (run.lastInputDir) {
+    run.lastInputAge = (run.lastInputAge || 0) + h;
+  }
   const accel = p.stability * run.x + p.control * u + wind + bias - p.damping * run.v;
   run.v += accel * h;
   run.x += run.v * h;
   run.windNow = wind;
   run.biasNow = bias;
+
+  // 아슬아슬한 순간: 0.84 이상 기울었다가 0.72 아래로 회복하면 1회
+  if (Math.abs(run.x) >= 0.84) run._closeArmed = true;
+  else if (run._closeArmed && Math.abs(run.x) < 0.72) {
+    run.closeCalls = (run.closeCalls || 0) + 1;
+    run._closeArmed = false;
+  }
+  // 연습 줄: 부채 자동 회복 (5초마다 1칸)
+  if (run.mode === "practice") {
+    if (run.fanCharge < run.fanMax) {
+      run.fanRegen = (run.fanRegen || 0) + h;
+      if (run.fanRegen >= 5) {
+        run.fanRegen = 0;
+        run.fanCharge++;
+      }
+    } else run.fanRegen = 0;
+  }
 
   const prev = run.distance;
   run.distance += p.speed * h;
@@ -358,7 +436,7 @@ function stepOnce(run, h) {
   }
 
   // 결승선 통과가 추락보다 우선
-  if (run.stage && run.distance >= run.stage.length) {
+  if (run.stage && run.mode !== "practice" && run.distance >= run.stage.length) {
     run.distance = run.stage.length;
     run.status = "ended";
     run.endReason = "clear";
@@ -464,12 +542,16 @@ export function insertTop(list, entry, limit = 5) {
 export function createRun(opts = {}) {
   const mode = MODES.includes(opts.mode) ? opts.mode : "stage";
   const stageIndex = clamp(Number.isInteger(opts.stageIndex) ? opts.stageIndex : 0, 0, STAGES.length - 1);
-  const stage = mode === "stage" ? STAGES[stageIndex] : null;
+  const customStage = opts.customStage && typeof opts.customStage === "object" ? opts.customStage : null;
+  let stage = customStage || (mode === "stage" ? STAGES[stageIndex] : null);
+  if (mode === "practice" && !stage) stage = Object.assign({}, STAGES[0], { id: "practice", name: "연습 줄", length: Infinity, hints: [] });
   const dateKey = opts.dateKey || dailyKey();
+  const wkKey = opts.weekKey || weeklyKey();
   let seed;
   if (opts.seed !== undefined && opts.seed !== null && Number.isFinite(Number(opts.seed))) seed = Number(opts.seed) >>> 0;
-  else if (mode === "stage") seed = Math.imul(stage.seed, 2654435761) >>> 0;
+  else if (mode === "stage" || mode === "practice") seed = Math.imul(stage ? stage.seed : 1, 2654435761) >>> 0;
   else if (mode === "daily") seed = dailySeed(dateKey);
+  else if (mode === "weekly") seed = weeklySeed(wkKey);
   else seed = randomSeed();
 
   const initRng = mulberry32((seed ^ 0x9e3779b9) >>> 0);
@@ -478,16 +560,33 @@ export function createRun(opts = {}) {
   const biasPhase = stage ? stage.biasPhase : initRng() * Math.PI * 2;
   const x0 = Number.isFinite(Number(opts.x0)) ? Number(opts.x0) : (initRng() * 2 - 1) * 0.09;
   const v0 = Number.isFinite(Number(opts.v0)) ? Number(opts.v0) : (initRng() * 2 - 1) * 0.12;
-  const dailyMod = mode === "daily" ? dailyModifier(seed) : null;
+  const dailyMod = mode === "daily" || mode === "weekly" ? dailyModifier(seed) : null;
+
+  const hearts = Math.max(1, Math.floor(Number.isFinite(Number(opts.hearts)) ? Number(opts.hearts) : PHYS.HEARTS));
+  const fanMax = Math.max(1, Math.floor(Number.isFinite(Number(opts.fanMax)) ? Number(opts.fanMax) : PHYS.FAN_MAX));
+  const startCharge = Number.isFinite(Number(opts.startFanCharge)) ? Number(opts.startFanCharge) : fanMax;
+  const mo = opts.mods && typeof opts.mods === "object" ? opts.mods : {};
+  const mods = {
+    controlMul: Number.isFinite(Number(mo.controlMul)) && Number(mo.controlMul) > 0 ? clamp(Number(mo.controlMul), 0.5, 1.6) : 1,
+    stabilityMul: Number.isFinite(Number(mo.stabilityMul)) && Number(mo.stabilityMul) > 0 ? clamp(Number(mo.stabilityMul), 0.5, 1.5) : 1,
+    gustMul: Number.isFinite(Number(mo.gustMul)) && Number(mo.gustMul) >= 0 ? clamp(Number(mo.gustMul), 0, 2) : 1,
+    biasMul: Number.isFinite(Number(mo.biasMul)) && Number(mo.biasMul) >= 0 ? clamp(Number(mo.biasMul), 0, 2) : 1,
+  };
 
   const run = {
     mode,
     stage,
-    stageIndex: stage ? stageIndex : -1,
+    stageIndex: stage && mode === "stage" ? stageIndex : -1,
     seed,
     dateKey: mode === "daily" ? dateKey : null,
+    weekKey: mode === "weekly" ? wkKey : null,
     dailyMod,
     biasPhase,
+    mods,
+    challenge: !!opts.challenge,
+    challengeName: opts.challengeName || null,
+    noFail: !!opts.noFail,
+    noItems: !!opts.noItems,
     time: 0,
     distance: 0,
     x: x0,
@@ -499,16 +598,18 @@ export function createRun(opts = {}) {
     windNow: 0,
     warn: null,
     active: null,
-    hearts: PHYS.HEARTS,
-    maxHearts: PHYS.HEARTS,
+    hearts,
+    maxHearts: hearts,
     falls: 0,
     grace: stage ? 1.0 : 1.15,
     status: "running",
     endReason: null,
     fallSide: 0,
     fallTimer: 0,
-    fanCharge: PHYS.FAN_MAX,
+    fanMax,
+    fanCharge: clamp(startCharge, 0, fanMax),
     fanCooldown: 0,
+    fanRegen: 0,
     fanUses: 0,
     fanPickups: 0,
     pouchCount: 0,
@@ -521,6 +622,12 @@ export function createRun(opts = {}) {
     events: [],
     items: [],
     gusts: [],
+    fallLog: [],
+    lastFall: null,
+    closeCalls: 0,
+    _closeArmed: false,
+    lastInputDir: 0,
+    lastInputAge: 9,
     itemSeq: 0,
     gustSeq: 0,
     pouchSeq: 0,
@@ -537,8 +644,8 @@ export function createRun(opts = {}) {
     itemRng,
   };
 
-  if (mode === "stage") generateStageItems(run, stage);
-  else ensureItems(run);
+  if (mode === "stage" && stage && !run.noItems) generateStageItems(run, stage);
+  else if (mode !== "stage" && !run.noItems) ensureItems(run);
   ensureGusts(run);
   const p0 = paramsAt(run, 0);
   run.speed = p0.speed;

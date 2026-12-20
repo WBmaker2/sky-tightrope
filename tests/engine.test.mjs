@@ -7,6 +7,9 @@ import {
   dailyKey,
   dailySeed,
   dailyModifier,
+  weeklyKey,
+  weeklySeed,
+  fallReasonOf,
   DAILY_VARIANTS,
   paramsAt,
   createRun,
@@ -17,7 +20,7 @@ import {
   scoreOf,
   drainEvents,
 } from "../engine.js";
-import { STAGES, titleForStars, isStageUnlocked, totalStarsFromSave, TITLES } from "../stages.js";
+import { STAGES, titleForStars, isStageUnlocked, totalStarsFromSave, TITLES, makeChallengeStage } from "../stages.js";
 
 /** 간단한 PD 오토파일럿(테스트 검증용). opts.grab=true면 다가오는 복주머니 쪽으로 살짝 기울인다. */
 function pilotInput(run, opts = {}) {
@@ -58,16 +61,20 @@ test("시드 유틸: mulberry32·날짜 키·데일리 시드·변형", () => {
   }
 });
 
-test("무대 데이터: 5개 무대, 별 15개, 칭호 단계, 해금 규칙", () => {
-  assert.equal(STAGES.length, 5);
+test("무대 데이터: 7개 무대, 별 21개, 칭호 단계, 해금 규칙", () => {
+  assert.equal(STAGES.length, 7);
   for (const st of STAGES) {
     assert.ok(st.length >= 100 && st.pouchGoal >= 1 && st.pouchGoal <= st.pouchCount);
     assert.ok(st.gustMin <= st.gustMax && st.fanCount >= 1);
     assert.ok(st.gustStart > 10 && st.gustGap > 8);
+    assert.ok(st.theme);
   }
+  assert.equal(STAGES[5].id, "dano-swing");
+  assert.equal(STAGES[6].id, "snow-tightrope");
   assert.equal(titleForStars(0).name, TITLES[0].name);
-  assert.equal(titleForStars(3).min, 3);
-  assert.equal(titleForStars(15).name, "하늘을 걷는 자");
+  assert.equal(titleForStars(4).name, "마당 광대");
+  assert.equal(titleForStars(21).name, "하늘을 걷는 자");
+  assert.equal(titleForStars(20).name, "어름산이");
   const save = { stages: { "village-gate": { cleared: true, bestStars: 2 } } };
   assert.equal(isStageUnlocked(save, 0), true);
   assert.equal(isStageUnlocked(save, 1), true);
@@ -95,7 +102,7 @@ test("무대 아이템: 개수·범위·겹침 없음·좌우·결정성", () =>
       assert.ok(r1.items[k].at - r1.items[k - 1].at >= 2, `${st.id}: item gap ${r1.items[k].at - r1.items[k - 1].at}`);
     }
     assert.deepEqual(r1.items.map((x) => [x.type, x.at, x.side]), r2.items.map((x) => [x.type, x.at, x.side]));
-    assert.equal(titleForStars(3).name, TITLES[1].name);
+    assert.equal(titleForStars(9).name, "장터 명인");
   }
 });
 
@@ -437,4 +444,127 @@ test("점수·기록 정렬: 점수 내림차순, 최대 5개, 거리·복주머
   assert.equal(top[2].distance, 150);
   assert.ok(insertTop(null, { score: 10 }, 5).length === 1);
   assert.ok(insertTop([], { score: 10 }, 5)[0].score === 10);
+});
+
+
+test("주간 챌린지: ISO 주차 키·시드 결정성과 주간 모드 동작", () => {
+  assert.equal(weeklyKey(new Date(2026, 11, 20)), "2026-W51");
+  assert.equal(weeklyKey(new Date(2026, 0, 1)), "2026-W01");
+  assert.notEqual(weeklySeed("2026-W51"), dailySeed("2026-12-20"));
+  assert.equal(weeklySeed("2026-W51"), weeklySeed("2026-W51"));
+  const a = createRun({ mode: "weekly", weekKey: "2026-W51" });
+  const b = createRun({ mode: "weekly", weekKey: "2026-W51" });
+  assert.equal(a.mode, "weekly");
+  assert.equal(a.weekKey, "2026-W51");
+  assert.equal(a.seed, b.seed);
+  assert.equal(a.dailyMod.key, b.dailyMod.key);
+  assert.deepEqual(a.gusts.slice(0, 4).map((g) => [g.at, g.dir, g.strength]), b.gusts.slice(0, 4).map((g) => [g.at, g.dir, g.strength]));
+  const c = createRun({ mode: "weekly", weekKey: "2026-W52" });
+  assert.notEqual(a.seed, c.seed);
+});
+
+test("연습 줄: 실패 없음·부채 자동 회복·아이템 끄기", () => {
+  const stage = { id: "practice", name: "연습 줄", length: Infinity, speed: 4.6, stability: 1.45, control: 3.05, damping: 0.77, biasAmp: 0, biasFreq: 0.085, biasPhase: 0, gustStart: 1e9, gustGap: 99, gustMin: 0, gustMax: 0, gustLen: 5, pouchCount: 0, pouchGoal: 0, fanCount: 0, seed: 4242, theme: "village", hints: [] };
+  const run = createRun({ mode: "practice", customStage: stage, noFail: true, noItems: true, hearts: 1, fanMax: 4, startFanCharge: 4 });
+  assert.equal(run.items.length, 0);
+  assert.equal(run.gusts.length, 0);
+  assert.equal(run.fanCharge, 4);
+  // 추락해도 하트가 줄지 않고 부활 + 부채 회복
+  run.x = 1.05;
+  run.v = 1;
+  advance(run, 1 / 120, 0);
+  assert.equal(run.status, "falling");
+  assert.equal(run.hearts, 1);
+  assert.equal(run.falls, 1);
+  run.fanCharge = 0;
+  advance(run, PHYS.FALL_TIME + 0.05, 0);
+  assert.equal(run.status, "running");
+  assert.equal(run.fanCharge, 4);
+  // 5초마다 자동 회복
+  run.fanCharge = 1;
+  run.fanRegen = 0;
+  for (let i = 0; i < 120 * 5.2; i++) {
+    run.x = 0; run.v = 0; run.grace = 1;
+    advance(run, 1 / 120, 0);
+  }
+  assert.ok(run.fanCharge >= 2);
+  assert.ok(!Number.isFinite(stage.length) ? true : false);
+});
+
+test("도움·민감도 옵션: 하트/부채 추가와 완화 배수, 추락 원인·근접 회복 기록", () => {
+  const base = createRun({ mode: "stage", stageIndex: 0 });
+  const aided = createRun({ mode: "stage", stageIndex: 0, hearts: 4, fanMax: 4, mods: { stabilityMul: 0.88, gustMul: 0.85, biasMul: 0.8, controlMul: 0.86 } });
+  assert.equal(aided.maxHearts, 4);
+  assert.equal(aided.fanMax, 4);
+  assert.equal(aided.fanCharge, 4);
+  const p0 = paramsAt(base, 0);
+  const p1 = paramsAt(aided, 0);
+  assert.ok(Math.abs(p1.stability - p0.stability * 0.88) < 1e-9);
+  assert.ok(Math.abs(p1.gustMax - p0.gustMax * 0.85) < 1e-9);
+  assert.ok(Math.abs(p1.biasAmp - p0.biasAmp * 0.8) < 1e-9);
+  assert.ok(Math.abs(p1.control - p0.control * 0.86) < 1e-9);
+  // 민감도만 변경
+  const crisp = createRun({ mode: "endless", seed: 11, mods: { controlMul: 1.12 } });
+  const norm = createRun({ mode: "endless", seed: 11 });
+  assert.ok(paramsAt(crisp, 0).control > paramsAt(norm, 0).control);
+  // 과보정 추락 원인: 최근 같은 방향 입력
+  const r = createRun({ mode: "endless", seed: 3 });
+  r.grace = 0;
+  r.biasNow = 0;
+  r.windNow = 0;
+  r.x = 0.99;
+  r.v = 3;
+  r.lastInputDir = 1;
+  r.lastInputAge = 0.05;
+  advance(r, 1 / 120, 1);
+  assert.equal(r.status, "falling");
+  assert.ok(r.fallLog.length === 1);
+  assert.equal(r.fallLog[0].reason, "over");
+  assert.equal(r.hearts, 2);
+  // 근접 회복(아슬아슬): 0.86까지 갔다가 0.7 아래로 회복하면 1회
+  const r2 = createRun({ mode: "endless", seed: 3 });
+  r2.grace = 0;
+  r2.x = 0.86;
+  r2.v = 0;
+  advance(r2, 1 / 120, 0);
+  r2.x = 0.68;
+  r2.v = -0.4;
+  advance(r2, 1 / 120, 0);
+  assert.equal(r2.closeCalls, 1);
+});
+
+test("광대의 도전 변형: 수치가 강화되고 같은 시드로 결정적이며 완주 가능", () => {
+  const st = STAGES[0];
+  const ch = makeChallengeStage(st);
+  assert.ok(ch.speed > st.speed);
+  assert.ok(ch.stability > st.stability);
+  assert.ok(ch.gustGap < st.gustGap);
+  assert.ok(ch.pouchGoal >= st.pouchGoal && ch.pouchGoal <= st.pouchCount);
+  const r = createRun({ mode: "stage", stageIndex: 0, customStage: ch, challenge: true, challengeName: "강풍의 도전" });
+  assert.equal(r.challenge, true);
+  assert.ok(r.mods);
+  const { t } = runToEnd(r, { grab: true, maxT: 90 });
+  assert.equal(r.endReason, "clear");
+  assert.ok(r.stars >= 1);
+  assert.ok(t < 70);
+  // 기본 능력치로도 7개 무대 전부 자동 완주 가능
+  for (let i = 0; i < STAGES.length; i++) {
+    const rr = createRun({ mode: "stage", stageIndex: i });
+    runToEnd(rr, { grab: true, maxT: 110 });
+    assert.equal(rr.endReason, "clear", `stage ${i + 1} challenge feasibility`);
+  }
+});
+
+test("한 줄 두 광대(협동): 일반 모드처럼 진행되고 시드 결정적", () => {
+  const a = createRun({ mode: "coop", seed: 88 });
+  const b = createRun({ mode: "coop", seed: 88 });
+  assert.equal(a.mode, "coop");
+  assert.equal(a.hearts, 3);
+  assert.deepEqual(a.gusts.slice(0, 3).map((g) => [g.at, g.dir]), b.gusts.slice(0, 3).map((g) => [g.at, g.dir]));
+  const { t } = runToEnd(a, { grab: true, maxT: 40 });
+  assert.ok(t > 4);
+  assert.ok(a.distance > 20);
+  assert.ok(fallReasonOf({ x: 0.2, windNow: 0.5, biasNow: 0, lastInputDir: 0, lastInputAge: 9 }) === "gust");
+  assert.ok(fallReasonOf({ x: 0.2, windNow: 0, biasNow: 0.3, lastInputDir: 0, lastInputAge: 9 }) === "bias");
+  assert.ok(fallReasonOf({ x: 0.2, windNow: 0, biasNow: 0, lastInputDir: 0, lastInputAge: 9 }) === "balance");
 });

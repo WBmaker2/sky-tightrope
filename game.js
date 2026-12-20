@@ -9,6 +9,7 @@ import {
   isStageUnlocked,
   totalStarsFromSave,
   MAX_STARS,
+  makeChallengeStage,
 } from "./stages.js";
 import {
   PHYS,
@@ -16,6 +17,8 @@ import {
   dailyKey,
   dailySeed,
   dailyModifier,
+  weeklyKey,
+  weeklySeed,
   createRun,
   advance,
   useFan,
@@ -26,6 +29,33 @@ import {
   randomSeed,
 } from "./engine.js";
 import { createAudioEngine } from "./audio.js";
+import {
+  STORE_KEY,
+  MUTE_KEY,
+  DEFAULT_BINDS,
+  PRACTICE_SPEEDS,
+  SENSITIVITY,
+  readStore,
+  writeStore,
+  defaultSave,
+  sanitizeSave,
+  validBindCode,
+  resetRecordsPart,
+  addHistory,
+  updateDailyStreak,
+  updateFallBucket,
+  hotFallBucket,
+  buildRecordsCsv,
+  buildBackup,
+  parseSave,
+  parseBackup,
+  formatWhen,
+  fileStamp,
+} from "./save.js";
+import { FAN_SKINS, skinById, skinUnlocked } from "./cosmetics.js";
+import { ACHIEVEMENTS, achievementById, achievementCount, evaluateAchievements } from "./achievements.js";
+import { createFxSystem } from "./fx.js";
+import { renderShareCard } from "./sharecard.js";
 
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
@@ -93,13 +123,83 @@ const ui = {
   volMusicVal: $("vol-music-val"),
   volSfx: $("vol-sfx"),
   volSfxVal: $("vol-sfx-val"),
-  toggleFx: $("toggle-fx"),
   settingsMuteBtn: $("settings-mute-btn"),
   resetRecordsBtn: $("reset-records-btn"),
   settingsStatus: $("settings-status"),
+  audioSupportNote: $("audio-support-note"),
   settingsCloseBtn: $("settings-close-btn"),
   updatesScreen: $("updates-screen"),
   updatesCloseBtn: $("updates-close-btn"),
+  shellMuteBtn: $("shell-mute-btn"),
+  shellIconSoundOn: $("shell-icon-sound-on"),
+  shellIconSoundOff: $("shell-icon-sound-off"),
+  cueCaption: $("cue-caption"),
+  toastRegion: $("toast-region"),
+  hudMirror: $("hud-mirror"),
+  welcomeScreen: $("welcome-screen"),
+  welcomeTutorialBtn: $("welcome-tutorial-btn"),
+  welcomeSkipBtn: $("welcome-skip-btn"),
+  tutorialScreen: $("tutorial-screen"),
+  tutorialCard: $("tutorial-card"),
+  tutorialStepLabel: $("tutorial-step-label"),
+  tutorialDots: $("tutorial-dots"),
+  tutorialTitle: $("tutorial-title"),
+  tutorialText: $("tutorial-text"),
+  tutorialPrimaryBtn: $("tutorial-primary-btn"),
+  tutorialSkipBtn: $("tutorial-skip-btn"),
+  modeWeeklyBtn: $("mode-weekly-btn"),
+  weeklySub: $("weekly-sub"),
+  modeCoopBtn: $("mode-coop-btn"),
+  modePracticeBtn: $("mode-practice-btn"),
+  skinsBtn: $("skins-btn"),
+  stageModeBtns: $("stage-mode-btns"),
+  stageAssistBtn: $("stage-assist-btn"),
+  resultsShareBtn: $("results-share-btn"),
+  helpTutorialBtn: $("help-tutorial-btn"),
+  recordsStatus: $("records-status"),
+  recordsExportCsvBtn: $("records-export-csv-btn"),
+  recordsExportJsonBtn: $("records-export-json-btn"),
+  recordsImportJson: $("records-import-json"),
+  bindLeftBtn: $("bind-left-btn"),
+  bindFanBtn: $("bind-fan-btn"),
+  bindRightBtn: $("bind-right-btn"),
+  bindResetBtn: $("bind-reset-btn"),
+  bindStatus: $("bind-status"),
+  sensitivityBtns: $("sensitivity-btns"),
+  toggleAssist: $("toggle-assist"),
+  toggleHaptics: $("toggle-haptics"),
+  toggleCaptions: $("toggle-captions"),
+  textSizeBtns: $("textsize-btns"),
+  contrastBtns: $("contrast-btns"),
+  toggleFxShake: $("toggle-fx-shake"),
+  toggleFxAmbient: $("toggle-fx-ambient"),
+  toggleFxParticles: $("toggle-fx-particles"),
+  exportCsvBtn: $("export-csv-btn"),
+  exportJsonBtn: $("export-json-btn"),
+  importJsonFile: $("import-json-file"),
+  recordIoStatus: $("record-io-status"),
+  practiceScreen: $("practice-screen"),
+  practiceTheme: $("practice-theme"),
+  practiceSpeedBtns: $("practice-speed-btns"),
+  practiceWindBtns: $("practice-wind-btns"),
+  practiceBiasBtns: $("practice-bias-btns"),
+  practiceItemsBtns: $("practice-items-btns"),
+  trackName: $("track-name"),
+  trackSaveBtn: $("track-save-btn"),
+  trackList: $("track-list"),
+  trackExportBtn: $("track-export-btn"),
+  trackImportFile: $("track-import-file"),
+  trackStatus: $("track-status"),
+  trackCount: $("track-count"),
+  practiceStartBtn: $("practice-start-btn"),
+  practiceCloseBtn: $("practice-close-btn"),
+  skinsScreen: $("skins-screen"),
+  skinsList: $("skins-list"),
+  skinsStatus: $("skins-status"),
+  skinsCloseBtn: $("skins-close-btn"),
+  btnLeftKey: $("btn-left-key"),
+  btnFanKey: $("btn-fan-key"),
+  btnRightKey: $("btn-right-key"),
 
   playUi: $("play-ui"),
   playMuteBtn: $("play-mute-btn"),
@@ -115,8 +215,6 @@ const ui = {
 const starEls = [...ui.resultStars.querySelectorAll(".star-icon")];
 
 const FONT = '"Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif';
-const STORE_KEY = "sky-tightrope-save-v1";
-const MUTE_KEY = "sky-tightrope-muted";
 
 let prefersReducedMotion = false;
 try {
@@ -132,21 +230,6 @@ const nowSec = () => performance.now() / 1000;
 
 function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
-function readStore(key, fallback) {
-  try {
-    const v = localStorage.getItem(key);
-    return v === null ? fallback : v;
-  } catch {
-    return fallback;
-  }
-}
-function writeStore(key, value) {
-  try {
-    localStorage.setItem(key, String(value));
-  } catch {
-    /* 저장소를 쓸 수 없어도 게임은 동작 */
-  }
 }
 function hexA(hex, alpha) {
   const s = String(hex || "#000000");
@@ -173,93 +256,11 @@ function shade(hex, amt) {
 }
 
 // ---------------------------------------------------------------------------
-// 저장
+// 저장 (save.js 모듈 사용)
 // ---------------------------------------------------------------------------
-function defaultSave() {
-  return {
-    version: 1,
-    settings: { volumes: { master: 90, music: 70, sfx: 95 }, reduceFx: false },
-    stages: {},
-    bestEndless: null,
-    endlessTop: [],
-    dailyBest: null,
-    dailyTop: { date: "", entries: [] },
-    relayBest: null,
-    totalRuns: 0,
-  };
-}
-function cleanNum(v, fallback = 0) {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : fallback;
-}
-function cleanScoreEntry(e) {
-  if (!e || typeof e !== "object") return null;
-  const score = Math.max(0, Math.floor(cleanNum(e.score)));
-  const distance = Math.max(0, Math.floor(cleanNum(e.distance)));
-  const pouches = Math.max(0, Math.floor(cleanNum(e.pouches)));
-  const date = typeof e.date === "string" ? e.date.slice(0, 10) : "";
-  return { score, distance, pouches, date };
-}
-function cleanTop(list) {
-  if (!Array.isArray(list)) return [];
-  let out = [];
-  for (const e of list.slice(0, 20)) {
-    const c = cleanScoreEntry(e);
-    if (c) out = insertTop(out, c, 5);
-  }
-  return out;
-}
-function sanitizeSave(raw) {
-  const base = defaultSave();
-  if (!raw || typeof raw !== "object") return base;
-  const s = raw.settings && typeof raw.settings === "object" ? raw.settings : {};
-  const v = s.volumes && typeof s.volumes === "object" ? s.volumes : {};
-  base.settings.volumes = {
-    master: clamp(Math.round(cleanNum(v.master, 90) / 5) * 5, 0, 100),
-    music: clamp(Math.round(cleanNum(v.music, 70) / 5) * 5, 0, 100),
-    sfx: clamp(Math.round(cleanNum(v.sfx, 95) / 5) * 5, 0, 100),
-  };
-  base.settings.reduceFx = !!s.reduceFx;
-  if (raw.stages && typeof raw.stages === "object") {
-    for (const st of STAGES) {
-      const r = raw.stages[st.id];
-      if (!r || typeof r !== "object") continue;
-      base.stages[st.id] = {
-        cleared: !!r.cleared,
-        bestStars: clamp(Math.floor(cleanNum(r.bestStars)), 0, 3),
-        bestScore: Math.max(0, Math.floor(cleanNum(r.bestScore))),
-        bestPouches: Math.max(0, Math.floor(cleanNum(r.bestPouches))),
-        bestFalls: Math.max(0, Math.floor(cleanNum(r.bestFalls, 99))),
-      };
-    }
-  }
-  const be = cleanScoreEntry(raw.bestEndless);
-  if (be) base.bestEndless = be;
-  base.endlessTop = cleanTop(raw.endlessTop);
-  const db = cleanScoreEntry(raw.dailyBest);
-  if (db && db.date) base.dailyBest = { date: db.date, score: db.score, distance: db.distance, pouches: db.pouches };
-  if (raw.dailyTop && typeof raw.dailyTop === "object" && typeof raw.dailyTop.date === "string") {
-    base.dailyTop = { date: raw.dailyTop.date.slice(0, 10), entries: cleanTop(raw.dailyTop.entries) };
-  }
-  if (raw.relayBest && typeof raw.relayBest === "object") {
-    const p1 = cleanScoreEntry(raw.relayBest.p1);
-    const p2 = cleanScoreEntry(raw.relayBest.p2);
-    if (p1 && p2) {
-      base.relayBest = {
-        combined: Math.max(0, Math.floor(cleanNum(raw.relayBest.combined))),
-        distance: Math.max(0, Math.floor(cleanNum(raw.relayBest.distance))),
-        p1: { score: p1.score, distance: p1.distance },
-        p2: { score: p2.score, distance: p2.distance },
-        date: typeof raw.relayBest.date === "string" ? raw.relayBest.date.slice(0, 10) : "",
-      };
-    }
-  }
-  base.totalRuns = Math.max(0, Math.floor(cleanNum(raw.totalRuns)));
-  return base;
-}
 let save = (() => {
   try {
-    return sanitizeSave(JSON.parse(readStore(STORE_KEY, "null")));
+    return parseSave(readStore(STORE_KEY, "null")) || defaultSave();
   } catch {
     return defaultSave();
   }
@@ -271,10 +272,16 @@ function stageRecord(stageId) {
   return save.stages[stageId] || null;
 }
 function currentDailyBest(date = dailyKey()) {
-  return save.dailyBest && save.dailyBest.date === date ? save.dailyBest : null;
+  return save.bestDaily && save.bestDaily.date === date ? save.bestDaily : null;
 }
 function currentDailyTop(date = dailyKey()) {
   return save.dailyTop && save.dailyTop.date === date && Array.isArray(save.dailyTop.entries) ? save.dailyTop.entries : [];
+}
+function currentWeeklyBest(week = weeklyKey()) {
+  return save.weeklyBest && save.weeklyBest.week === week ? save.weeklyBest : null;
+}
+function currentWeeklyTop(week = weeklyKey()) {
+  return save.weeklyTop && save.weeklyTop.week === week && Array.isArray(save.weeklyTop.entries) ? save.weeklyTop.entries : [];
 }
 function totalStars() {
   return totalStarsFromSave(save);
@@ -283,6 +290,22 @@ function highestUnlockedStage() {
   let idx = 0;
   for (let i = 0; i < STAGES.length; i++) if (isStageUnlocked(save, i)) idx = i;
   return idx;
+}
+function currentSkin() {
+  return skinById(save.settings.fanSkin);
+}
+function fxShakeOn() {
+  return !!save.settings.fx.shake && !prefersReducedMotion;
+}
+function fxAmbientOn() {
+  return !!save.settings.fx.ambient && !prefersReducedMotion;
+}
+function fxParticlesOn() {
+  return !!save.settings.fx.particles && !prefersReducedMotion;
+}
+function applyAccessibility() {
+  document.body.classList.toggle("text-large", save.settings.textSize === "large");
+  document.body.classList.toggle("contrast-high", save.settings.contrast === "high");
 }
 
 // ---------------------------------------------------------------------------
@@ -295,18 +318,55 @@ function applyVolumes() {
   engine.setVolumes({ master: v.master / 100, music: v.music / 100, sfx: v.sfx / 100 });
 }
 applyVolumes();
+function applyAudioSupportUI() {
+  const ok = engine.isSupported();
+  if (ui.audioSupportNote) ui.audioSupportNote.hidden = ok;
+  for (const el of [ui.volMaster, ui.volMusic, ui.volSfx, ui.settingsMuteBtn, ui.playMuteBtn, ui.shellMuteBtn]) {
+    if (!el) continue;
+    if (!ok) {
+      el.disabled = true;
+      el.title = "이 브라우저는 소리를 지원하지 않아요";
+    }
+  }
+  if (!ok) {
+    for (const el of [ui.iconSoundOn, ui.iconSoundOff, ui.shellIconSoundOn, ui.shellIconSoundOff]) {
+      if (el) el.hidden = true;
+    }
+  }
+  return ok;
+}
+function canPlayAudio() {
+  if (engine.isSupported()) return true;
+  if (!audioWarned) {
+    audioWarned = true;
+    announce("이 브라우저는 소리를 지원하지 않아 소리 없이 진행돼요. 게임은 그대로 즐길 수 있어요.", { force: true });
+  }
+  return false;
+}
 function syncMuteUI() {
   const m = engine.isMuted();
   ui.playMuteBtn.setAttribute("aria-pressed", String(m));
   ui.playMuteBtn.setAttribute("aria-label", m ? "소리 켜기" : "소리 끄기");
   ui.iconSoundOn.hidden = m;
   ui.iconSoundOff.hidden = !m;
+  if (ui.shellMuteBtn) {
+    ui.shellMuteBtn.setAttribute("aria-pressed", String(m));
+    ui.shellMuteBtn.setAttribute("aria-label", m ? "소리 켜기" : "소리 끄기");
+    ui.shellIconSoundOn.hidden = m;
+    ui.shellIconSoundOff.hidden = !m;
+  }
   if (ui.settingsMuteBtn) {
     ui.settingsMuteBtn.setAttribute("aria-pressed", String(m));
     ui.settingsMuteBtn.textContent = m ? "소리 켜기" : "소리 끄기";
   }
+  const ae = document.activeElement;
+  if (ae === ui.playMuteBtn) ui.live.textContent = m ? "소리를 껐어요." : "소리를 켰어요.";
 }
 function toggleMute() {
+  if (!engine.isSupported()) {
+    canPlayAudio();
+    return;
+  }
   engine.ensure();
   engine.toggleMuted();
   writeStore(MUTE_KEY, engine.isMuted() ? "1" : "0");
@@ -335,17 +395,30 @@ let endTimer = 0;
 let coach = null; // { text, until }
 let autoOpts = null;
 let resetArmTimer = null;
+let bindCapture = null;
+let activeBinds = { left: ["ArrowLeft", "KeyA"], right: ["ArrowRight", "KeyD"], fan: ["Space"] };
+let tutorial = null; // { active, step, flag, pouchTarget, gust, ... }
+let tutorialReturn = "stages";
+let ghost = null; // { run, trace, idx, step, lastU }
+let recTrace = [];
+let recLast = 0;
+let recStep = 0;
+let stageMode = "normal"; // normal | challenge
+let resultAt = 0;
+let shareBusy = false;
+let cueTimer = null;
+let liveState = { last: 0, pending: null, timer: null };
+let recordsArm = { key: null, timer: null };
+let lastMirrorAt = 0;
+let perf = { avg: 16, slowFrames: 0, low: false };
+let renderScale = 1;
+let gamepadState = { connected: false, left: false, right: false, prev: {} };
+const fx = createFxSystem();
 
 const keys = { left: false, right: false };
 const leftPointers = new Set();
 const rightPointers = new Set();
 const canvasPointers = new Map(); // pointerId -> dir
-
-let particles = [];
-let floaters = [];
-let shake = 0;
-let fxFanAt = -10;
-let fxClearAt = -10;
 
 const layout = {
   W: 0,
@@ -371,13 +444,13 @@ function computeLayout() {
   const phone = W < 560;
   const topReserve = 104 + 12;
   const stripW = clamp(W - 12 - topReserve - 8, 240, 640);
-  const stripH = short ? 42 : phone ? 52 : 58;
+  const stripH = short ? 48 : phone ? 52 : 58;
   const stripX = 12;
   const stripY = short ? 8 : 12;
   const meterW = clamp(W - 24, 240, 430);
   const meterX = 12;
   const meterY = stripY + stripH + (short ? 5 : 8);
-  const meterH = short ? 34 : 40;
+  const meterH = short ? 32 : 40;
   const ctrlH = short ? 64 : phone ? 98 : 94;
   const hudBottom = meterY + meterH;
   const playTop = hudBottom + 8;
@@ -403,7 +476,7 @@ function computeLayout() {
 }
 
 function resize() {
-  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  DPR = Math.max(0.65, Math.min(window.devicePixelRatio || 1, 2) * renderScale);
   W = Math.max(320, window.innerWidth);
   H = Math.max(320, window.innerHeight);
   canvas.width = Math.round(W * DPR);
@@ -431,6 +504,134 @@ function isSecondaryFocused(primary) {
   const el = document.activeElement;
   return !!el && el.tagName === "BUTTON" && el !== primary;
 }
+function bindKeyLabel(code) {
+  const map = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", Space: "Space", KeyA: "A", KeyD: "D" };
+  if (map[code]) return map[code];
+  if (code.startsWith("Key")) return code.slice(3);
+  if (code.startsWith("Digit")) return code.slice(5);
+  if (code.startsWith("Numpad")) return "N" + code.slice(6);
+  if (code.startsWith("Arrow")) return { Left: "←", Right: "→", Up: "↑", Down: "↓" }[code.slice(5)] || code.slice(5);
+  return code.slice(0, 5);
+}
+function bindDisplay(action, compact = false) {
+  const arr = (activeBinds && activeBinds[action]) || DEFAULT_BINDS[action] || [];
+  const labels = arr.map(bindKeyLabel);
+  return compact ? labels.join("/") : labels.join(" · ");
+}
+function loadBinds() {
+  activeBinds = save.settings.binds || sanitizeBindsLocal(DEFAULT_BINDS);
+}
+function sanitizeBindsLocal(b) {
+  if (!b || typeof b !== "object") return { left: ["ArrowLeft", "KeyA"], right: ["ArrowRight", "KeyD"], fan: ["Space"] };
+  return b;
+}
+function eventMatchesBind(e, action) {
+  return !!activeBinds[action] && activeBinds[action].includes(e.code);
+}
+function syncBindHints() {
+  document.querySelectorAll("[data-bindhint]").forEach((el) => {
+    const act = el.dataset.bindhint;
+    if (act && activeBinds[act]) el.textContent = bindDisplay(act, el.classList.contains("kbd"));
+  });
+  if (ui.btnLeftKey) ui.btnLeftKey.textContent = bindDisplay("left", true);
+  if (ui.btnRightKey) ui.btnRightKey.textContent = bindDisplay("right", true);
+  if (ui.btnFanKey) ui.btnFanKey.textContent = bindDisplay("fan", true);
+  if (ui.bindLeftBtn) ui.bindLeftBtn.querySelector("strong").textContent = bindDisplay("left", true);
+  if (ui.bindRightBtn) ui.bindRightBtn.querySelector("strong").textContent = bindDisplay("right", true);
+  if (ui.bindFanBtn) ui.bindFanBtn.querySelector("strong").textContent = bindDisplay("fan", true);
+}
+function formatHint(text) {
+  return String(text)
+    .replace(/\{LEFT\}/g, bindDisplay("left"))
+    .replace(/\{RIGHT\}/g, bindDisplay("right"))
+    .replace(/\{FAN\}/g, bindDisplay("fan"));
+}
+function applyAccessibilityClasses() {
+  applyAccessibility();
+}
+function haptic(pattern) {
+  if (!save.settings.haptics) return;
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") navigator.vibrate(pattern);
+  } catch {
+    /* ignore */
+  }
+}
+function announce(text, opts = {}) {
+  const now = performance.now();
+  if (opts.force) {
+    if (liveState.timer) clearTimeout(liveState.timer);
+    liveState.timer = null;
+    liveState.pending = null;
+    liveState.last = now;
+    ui.live.textContent = text;
+    return;
+  }
+  const wait = 300 - (now - liveState.last);
+  if (wait <= 0) {
+    if (liveState.timer) clearTimeout(liveState.timer);
+    liveState.timer = null;
+    liveState.pending = null;
+    liveState.last = now;
+    ui.live.textContent = text;
+    return;
+  }
+  liveState.pending = text;
+  if (!liveState.timer) {
+    liveState.timer = setTimeout(() => {
+      liveState.timer = null;
+      liveState.last = performance.now();
+      if (liveState.pending) {
+        ui.live.textContent = liveState.pending;
+        liveState.pending = null;
+      }
+    }, wait);
+  }
+}
+function cueCaption(text) {
+  if (!save.settings.captions || !ui.cueCaption) return;
+  ui.cueCaption.hidden = false;
+  ui.cueCaption.textContent = text;
+  if (cueTimer) clearTimeout(cueTimer);
+  cueTimer = setTimeout(() => {
+    ui.cueCaption.hidden = true;
+  }, 1500);
+}
+function showToast(html, ms = 3300) {
+  if (!ui.toastRegion) return;
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.innerHTML = html;
+  ui.toastRegion.append(el);
+  setTimeout(() => {
+    el.classList.add("out");
+    setTimeout(() => el.remove(), 340);
+  }, ms);
+  while (ui.toastRegion.children.length > 3) ui.toastRegion.firstElementChild.remove();
+}
+function toastAchievement(id) {
+  const a = achievementById(id);
+  if (!a) return;
+  showToast(`<b>업적 달성!</b> ${escapeHtml(a.name)}`);
+  announce(`업적 달성: ${a.name}`, { force: true });
+  haptic([18, 30, 18]);
+}
+function downloadText(filename, text, mime) {
+  try {
+    const blob = new Blob([text], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // 뒤로가기(history) 가드 · 화면 동기화
@@ -444,16 +645,26 @@ function pushGuard() {
     /* ignore */
   }
 }
+let guardDropPending = false;
+let audioWarned = false;
+let lastCreakAt = -9;
+let lastHeartAt = -9;
+let lastBalanceCapAt = -9;
 function dropGuard() {
   if (!guardPushed) return;
   guardPushed = false;
+  guardDropPending = true;
   try {
     history.back();
   } catch {
-    /* ignore */
+    guardDropPending = false;
   }
 }
 window.addEventListener("popstate", () => {
+  if (guardDropPending) {
+    guardDropPending = false;
+    return;
+  }
   if (!guardPushed) return;
   guardPushed = false;
   if (modal) closeModal();
@@ -476,6 +687,11 @@ function syncOverlays() {
   ui.recordsScreen.hidden = modal !== "records";
   ui.settingsScreen.hidden = modal !== "settings";
   ui.updatesScreen.hidden = modal !== "updates";
+  ui.welcomeScreen.hidden = modal !== "welcome";
+  ui.practiceScreen.hidden = modal !== "practice";
+  ui.skinsScreen.hidden = modal !== "skins";
+  ui.tutorialScreen.hidden = !(tutorial && tutorial.active && scene === "playing");
+  ui.shellMuteBtn.hidden = !((scene === "title" || scene === "stages") && !modal);
 }
 
 function updateTitleProgress() {
@@ -492,26 +708,54 @@ function updateTitleProgress() {
   } else {
     ui.titleBest.textContent = "아직 기록이 없어요";
   }
-  ui.titleBestSub.textContent = cleared > 0 ? `${tier.desc} · 무대 ${cleared}/${STAGES.length} 완주` : "첫 줄에 올라가 볼까요?";
-  const todayMod = dailyModifier(dailySeed(dailyKey()));
+  ui.titleBestSub.textContent = cleared > 0 ? `${tier.desc} · 무대 ${cleared}/${STAGES.length} 완주 · 업적 ${achievementCount(save)}/${ACHIEVEMENTS.length}` : "첫 줄에 올라가 볼까요?";
+  const todayKey = dailyKey();
+  const todayMod = dailyModifier(dailySeed(todayKey));
   const todayBest = currentDailyBest();
   ui.modeDailyBtn.title = `오늘의 바람: ${todayMod.name} — ${todayMod.desc}`;
   ui.dailySub.textContent = `오늘은 '${todayMod.name}'${todayBest ? ` · 최고 ${fmt(todayBest.score)}점` : ""}`;
+  const wk = weeklyKey();
+  const wkMod = dailyModifier(weeklySeed(wk));
+  const wkBest = currentWeeklyBest();
+  ui.modeWeeklyBtn.title = `주간 챌린지 ${wk}: ${wkMod.name} — ${wkMod.desc}`;
+  ui.weeklySub.textContent = `${wk} · ${wkMod.name}${wkBest ? ` · 최고 ${fmt(wkBest.score)}점` : ""}`;
 }
 
 // ---------------------------------------------------------------------------
-// 모달 (도움말 · 기록 · 설정 · 업데이트)
+// 모달 (도움말 · 기록 · 설정 · 업데이트 · 웰컴 · 연습 · 꾸미기)
 // ---------------------------------------------------------------------------
+function openWelcome() {
+  modal = "welcome";
+  syncOverlays();
+  focusLater(ui.welcomeTutorialBtn, () => modal === "welcome");
+}
+function skipWelcome() {
+  save.settings.tutorialSeen = true;
+  saveNow();
+  modal = null;
+  syncOverlays();
+  focusLater(ui.playStagesBtn, () => scene === "title" && !modal);
+}
 function openModal(name) {
   if (modal) return;
   const ae = document.activeElement;
-  const fallback = name === "records" ? ui.recordsBtn : name === "settings" ? ui.settingsBtn : name === "help" ? ui.helpBtn : ui.updatesBtn;
+  const fallback =
+    name === "records" ? ui.recordsBtn : name === "settings" ? ui.settingsBtn : name === "help" ? ui.helpBtn : name === "skins" ? ui.skinsBtn : name === "practice" ? ui.modePracticeBtn : ui.updatesBtn;
   modalReturn = ae && ae.tagName === "BUTTON" ? ae : fallback;
   modal = name;
   if (name === "settings") renderSettings();
-  if (name === "records") renderRecords();
+  if (name === "records") {
+    ui.recordsStatus.textContent = "";
+    renderRecords();
+  }
+  if (name === "skins") renderSkins();
+  if (name === "practice") renderPracticeModal();
+  if (modalReturn && modalReturn.setAttribute) modalReturn.setAttribute("aria-expanded", "true");
   syncOverlays();
-  const focusTarget = name === "help" ? ui.helpCloseBtn : name === "records" ? ui.recordsCloseBtn : name === "settings" ? ui.settingsCloseBtn : ui.updatesCloseBtn;
+  const openedSec = modalSection();
+  if (openedSec) openedSec.scrollTop = 0;
+  const focusTarget =
+    name === "help" ? ui.helpCloseBtn : name === "records" ? ui.recordsCloseBtn : name === "settings" ? ui.settingsCloseBtn : name === "skins" ? ui.skinsCloseBtn : name === "practice" ? ui.practiceStartBtn : ui.updatesCloseBtn;
   focusLater(focusTarget, () => modal === name);
 }
 function closeModal() {
@@ -520,7 +764,16 @@ function closeModal() {
     clearTimeout(resetArmTimer);
     resetArmTimer = null;
   }
+  if (bindCapture) {
+    bindCapture = null;
+    syncBindHints();
+  }
+  if (modal === "welcome") {
+    save.settings.tutorialSeen = true;
+    saveNow();
+  }
   const back = modalReturn;
+  if (back && back.setAttribute) back.setAttribute("aria-expanded", "false");
   modal = null;
   modalReturn = null;
   syncOverlays();
@@ -535,27 +788,58 @@ function disarmReset() {
   ui.resetRecordsBtn.dataset.armed = "0";
   ui.resetRecordsBtn.textContent = "전체 기록 초기화";
 }
+function setSegPressed(container, attr, value) {
+  if (!container) return;
+  container.querySelectorAll(".seg-btn").forEach((b) => b.setAttribute("aria-pressed", String(String(b.dataset[attr]) === String(value))));
+}
 function renderSettings() {
-  const v = save.settings.volumes;
+  const st = save.settings;
+  const v = st.volumes;
   ui.volMaster.value = String(v.master);
   ui.volMasterVal.textContent = `${v.master}%`;
   ui.volMusic.value = String(v.music);
   ui.volMusicVal.textContent = `${v.music}%`;
   ui.volSfx.value = String(v.sfx);
   ui.volSfxVal.textContent = `${v.sfx}%`;
-  ui.toggleFx.setAttribute("aria-pressed", String(!!save.settings.reduceFx));
-  ui.toggleFx.textContent = save.settings.reduceFx ? "연출 줄이기 켜짐" : "연출 줄이기";
-  syncMuteUI();
+  // 키 설정
+  syncBindHints();
+  [ui.bindLeftBtn, ui.bindRightBtn, ui.bindFanBtn].forEach((btn) => btn.classList.remove("capturing"));
+  const capBtn = bindCapture === "left" ? ui.bindLeftBtn : bindCapture === "right" ? ui.bindRightBtn : bindCapture === "fan" ? ui.bindFanBtn : null;
+  if (capBtn) {
+    capBtn.classList.add("capturing");
+    capBtn.querySelector("strong").textContent = "키 입력…";
+    ui.bindStatus.textContent = "새로 쓸 키를 누르세요. (Esc로 취소)";
+  } else if (ui.bindStatus.textContent.includes("새로 쓸 키")) {
+    ui.bindStatus.textContent = "";
+  }
+  setSegPressed(ui.sensitivityBtns, "sens", st.sensitivity);
+  setSegPressed(ui.textSizeBtns, "size", st.textSize);
+  setSegPressed(ui.contrastBtns, "contrast", st.contrast);
+  ui.toggleAssist.setAttribute("aria-pressed", String(!!st.assist));
+  ui.toggleAssist.textContent = st.assist ? "도움 모드 켜짐" : "도움 모드 꺼짐";
+  ui.toggleHaptics.setAttribute("aria-pressed", String(!!st.haptics));
+  ui.toggleHaptics.textContent = st.haptics ? "진동 피드백 켜짐" : "진동 피드백 꺼짐";
+  ui.toggleCaptions.setAttribute("aria-pressed", String(!!st.captions));
+  ui.toggleCaptions.textContent = st.captions ? "효과음 캡션 켜짐" : "효과음 캡션";
+  const fxSet = (btn, on, label) => {
+    btn.setAttribute("aria-pressed", String(!!on));
+    btn.textContent = label + (on ? " 켜짐" : " 꺼짐");
+  };
+  fxSet(ui.toggleFxShake, st.fx.shake, "화면 흔들림");
+  fxSet(ui.toggleFxAmbient, st.fx.ambient, "배경 움직임");
+  fxSet(ui.toggleFxParticles, st.fx.particles, "파티클·불꽃");
+  ui.settingsMuteBtn.setAttribute("aria-pressed", String(engine.isMuted()));
+  ui.settingsMuteBtn.textContent = engine.isMuted() ? "소리 켜기" : "소리 끄기";
   disarmReset();
+  applyAccessibility();
   ui.settingsStatus.classList.remove("ok");
-  ui.settingsStatus.textContent = "";
 }
 function handleResetAll() {
   if (ui.resetRecordsBtn.dataset.armed !== "1") {
     ui.resetRecordsBtn.dataset.armed = "1";
     ui.resetRecordsBtn.textContent = "정말 모두 지울까요? 다시 누르세요";
     ui.settingsStatus.classList.remove("ok");
-    ui.settingsStatus.textContent = "무대 별·칭호·최고 기록·순위표·설정이 모두 지워져요. 한 번 더 누르면 초기화돼요.";
+    ui.settingsStatus.textContent = "무대 별·칭호·업적·최고 기록·순위표·바람길·설정이 모두 지워져요. 한 번 더 누르면 초기화돼요.";
     if (resetArmTimer) clearTimeout(resetArmTimer);
     resetArmTimer = setTimeout(() => disarmReset(), 4000);
     return;
@@ -563,13 +847,17 @@ function handleResetAll() {
   disarmReset();
   save = defaultSave();
   saveNow();
+  loadBinds();
   applyVolumes();
+  applyAccessibility();
+  syncMuteUI();
+  syncBindHints();
   updateTitleProgress();
   renderSettings();
   renderStages();
   ui.settingsStatus.classList.add("ok");
   ui.settingsStatus.textContent = "모든 기록과 설정을 처음 상태로 되돌렸어요.";
-  ui.live.textContent = "모든 기록과 설정을 초기화했습니다.";
+  announce("모든 기록과 설정을 초기화했습니다.", { force: true });
 }
 
 function starsHtml(n) {
@@ -593,25 +881,141 @@ function renderRecords() {
   const mod = dailyModifier(dailySeed(today));
   const todayBest = currentDailyBest(today);
   const top = currentDailyTop(today);
+  const wk = weeklyKey();
+  const wkMod = dailyModifier(weeklySeed(wk));
+  const wkBest = currentWeeklyBest(wk);
+  const wkTop = currentWeeklyTop(wk);
   const parts = [];
   parts.push(
-    `<div class="records-summary"><span class="title-chip">${escapeHtml(tier.name)}</span><span class="star-chip">★ ${stars} / ${MAX_STARS}</span><span class="star-chip">무대 ${cleared} / ${STAGES.length}</span></div>`
+    `<div class="records-summary"><span class="title-chip">${escapeHtml(tier.name)}</span><span class="star-chip">★ ${stars} / ${MAX_STARS}</span><span class="star-chip">무대 ${cleared} / ${STAGES.length}</span><span class="star-chip">업적 ${achievementCount(save)} / ${ACHIEVEMENTS.length}</span></div>`
   );
   parts.push(`<div class="records-stages">${STAGES.map((st, i) => {
     const r = stageRecord(st.id);
     const unlocked = isStageUnlocked(save, i);
-    const status = r && r.cleared ? `최고 ${fmt(r.bestScore)}점` : unlocked ? "도전 전" : "잠김";
-    return `<div class="rec-stage-row"><span>${i + 1}. ${escapeHtml(st.name)}</span><span style="display:inline-flex;align-items:center;gap:6px"><span class="stars" aria-hidden="true">${starsHtml(r && r.cleared ? r.bestStars : 0)}</span><small style="color:var(--ink-dim);font-weight:800">${status}</small></span></div>`;
+    const hot = hotFallBucket(save, st.id);
+    let status = r && r.cleared ? `최고 ${fmt(r.bestScore)}점` : unlocked ? "도전 전" : "잠김";
+    if (r && r.challenge && r.challenge.cleared) status += ` · 도전 ★${r.challenge.bestStars}`;
+    if (hot) status += ` · 취약 ${hot.fromPct}~${hot.toPct}%`;
+    const row = `<div class="rec-stage-row"><span>${i + 1}. ${escapeHtml(st.name)}</span><span style="display:inline-flex;align-items:center;gap:6px"><span class="stars" aria-hidden="true">${starsHtml(r && r.cleared ? r.bestStars : 0)}</span><small style="color:var(--ink-dim);font-weight:800">${status}</small></span></div>`;
+    const buckets = hot && save.stats.fallBuckets ? save.stats.fallBuckets[st.id] : null;
+    if (!buckets) return row;
+    const bar = `<div class="heat-bar" role="img" aria-label="${escapeHtml(st.name)} 추락이 많은 구간 ${hot.fromPct}~${hot.toPct}퍼센트" style="margin:-2px 4px 2px">${buckets
+      .map((n, k) => `<i class="${n > 0 ? (k === hot.bucket ? "hot" : "warm") : ""}"></i>`)
+      .join("")}</div>`;
+    return row + bar;
   }).join("")}</div>`);
-  parts.push(`<div class="records-hero"><div><span>끝없는 줄 최고</span><strong>${save.bestEndless ? `${fmt(save.bestEndless.distance)}m · ${fmt(save.bestEndless.score)}점` : "아직 기록 없음"}</strong></div><div><span>이어달리기 최고 합산</span><strong>${save.relayBest ? `${fmt(save.relayBest.combined)}점` : "아직 기록 없음"}</strong></div></div>`);
+
+  // 업적
+  parts.push(`<div class="rec-section-title">업적 <small>${achievementCount(save)} / ${ACHIEVEMENTS.length} 달성</small></div>`);
+  parts.push(
+    `<div class="ach-grid">${ACHIEVEMENTS.map((a) => {
+      const on = !!(save.achievements && save.achievements[a.id]);
+      return `<div class="ach-item${on ? " unlocked" : ""}"><span class="ach-mark" aria-hidden="true">${on ? "✓" : "·"}</span><span><strong>${escapeHtml(a.name)}</strong><span>${escapeHtml(a.desc)}</span></span></div>`;
+    }).join("")}</div>`
+  );
+
+  // 기록 요약
+  parts.push(`<div class="records-hero">
+    <div><span>끝없는 줄 최고</span><strong>${save.bestEndless ? `${fmt(save.bestEndless.distance)}m · ${fmt(save.bestEndless.score)}점` : "아직 기록 없음"}</strong></div>
+    <div><span>이어달리기 최고 합산</span><strong>${save.relayBest ? `${fmt(save.relayBest.combined)}점` : "아직 기록 없음"}</strong></div>
+    <div><span>한 줄 두 광대 최고</span><strong>${save.coopBest ? `${fmt(save.coopBest.score)}점` : "아직 기록 없음"}</strong></div>
+    <div><span>오늘의 바람 연속</span><strong>${save.stats.dailyStreak.count || 0}일${save.stats.dailyStreak.best > (save.stats.dailyStreak.count || 0) ? ` (최고 ${save.stats.dailyStreak.best}일)` : ""}</strong></div>
+  </div>`);
   parts.push(`<div class="rec-section-title">끝없는 줄 TOP 5 <small>점수 순</small></div>${boardHtml(save.endlessTop, "끝없는 줄에 도전해 보세요!")}`);
   parts.push(`<div class="rec-section-title">오늘의 바람 · ${today} <small>'${mod.name}'</small></div><p class="daily-note" style="margin-bottom:6px">${escapeHtml(mod.desc)} ${todayBest ? `오늘 최고 <b>${fmt(todayBest.score)}점</b>` : "아직 오늘 도전 기록이 없어요."}</p>${boardHtml(top, "오늘의 바람에 아직 도전하지 않았어요.")}`);
+  parts.push(`<div class="rec-section-title">주간 챌린지 · ${wk} <small>'${wkMod.name}'</small></div><p class="daily-note" style="margin-bottom:6px">${escapeHtml(wkMod.desc)} ${wkBest ? `이번 주 최고 <b>${fmt(wkBest.score)}점</b>` : "아직 이번 주 도전 기록이 없어요."}</p>${boardHtml(wkTop, "이번 주 첫 기록을 세워 보세요!")}`);
+  if (save.coopBest || save.coopTop.length) {
+    parts.push(`<div class="rec-section-title">한 줄 두 광대 TOP 5 <small>협동</small></div>${boardHtml(save.coopTop, "한 줄 두 광대에 도전해 보세요!")}`);
+  }
   if (save.relayBest) {
     parts.push(`<div class="rec-section-title">이어달리기 최고 기록 <small>${save.relayBest.date || ""}</small></div>
       <div class="board"><div class="board-row first"><span class="rank">1P</span><span>${fmt(save.relayBest.p1.distance)}m</span><span class="board-score">${fmt(save.relayBest.p1.score)}점</span></div>
       <div class="board-row"><span class="rank">2P</span><span>${fmt(save.relayBest.p2.distance)}m</span><span class="board-score">${fmt(save.relayBest.p2.score)}점</span></div></div>`);
   }
+  // 최근 플레이
+  parts.push(`<div class="rec-section-title">최근 플레이 <small>최근 ${Math.min(8, save.history.length)} / ${save.history.length}회</small></div>`);
+  const hist = save.history.slice(0, 8);
+  if (!hist.length) parts.push(`<div class="board-empty">아직 플레이 기록이 없어요.</div>`);
+  else {
+    parts.push(
+      `<div class="board">${hist
+        .map((h) => {
+          const starTxt = h.mode === "stage" || h.mode === "challenge" ? ` ${"★".repeat(h.stars)}${h.cleared ? "" : " 실패"}` : h.cleared === false && h.score === 0 ? " 실패" : "";
+          return `<div class="history-row"><span><b>${escapeHtml(h.label)}</b>${starTxt}${h.assist ? " · 도움" : ""} · ${fmt(h.score)}점</span><span class="h-meta">${h.distance}m · ${formatWhen(h.ts)}</span></div>`;
+        })
+        .join("")}</div>`
+    );
+  }
   ui.recordsBody.innerHTML = parts.join("");
+}
+
+function renderSkins() {
+  const cur = save.settings.fanSkin;
+  ui.skinsList.innerHTML = FAN_SKINS.map((sk) => {
+    const unlocked = skinUnlocked(sk, save);
+    const selected = sk.id === cur;
+    return `<button class="skin-card${selected ? " selected" : ""}${unlocked ? "" : " locked"}" type="button" data-skin="${sk.id}" aria-pressed="${selected}" ${unlocked ? "" : "disabled"} aria-label="${escapeHtml(sk.name)}${unlocked ? (selected ? ", 사용 중" : ", 선택 가능") : ", 잠김: " + escapeHtml(sk.unlock.label)}">
+      <span class="skin-swatch" aria-hidden="true"><span style="background:${sk.left}">◀</span><span style="background:${sk.right}">▶</span></span>
+      <span class="skin-info"><strong>${escapeHtml(sk.name)}</strong><span>${escapeHtml(sk.desc)}</span></span>
+      <span class="skin-tag">${unlocked ? (selected ? "사용 중" : "선택") : "🔒 " + escapeHtml(sk.unlock.label)}</span>
+    </button>`;
+  }).join("");
+  ui.skinsStatus.textContent = `보유 부채 ${FAN_SKINS.filter((sk) => skinUnlocked(sk, save)).length} / ${FAN_SKINS.length} · 능력치는 변하지 않아요.`;
+}
+
+function practiceCfgFromSave() {
+  return { ...defaultSave().settings.practice, ...(save.settings.practice || {}) };
+}
+function syncPracticeInputs() {
+  const cfg = practiceCfgFromSave();
+  if (ui.practiceTheme && ui.practiceTheme.options.length === 0) {
+    ui.practiceTheme.innerHTML = Object.entries(STAGE_THEMES)
+      .map(([k, th]) => `<option value="${k}">${escapeHtml(th.label)}</option>`)
+      .join("");
+  }
+  if (ui.practiceTheme) ui.practiceTheme.value = cfg.theme;
+  setSegPressed(ui.practiceSpeedBtns, "speed", cfg.speed);
+  setSegPressed(ui.practiceWindBtns, "wind", cfg.wind);
+  setSegPressed(ui.practiceBiasBtns, "bias", cfg.bias);
+  setSegPressed(ui.practiceItemsBtns, "items", cfg.items);
+}
+function savePracticeInputs() {
+  const pick = (box, attr, fb) => {
+    const el = box && box.querySelector(".seg-btn[aria-pressed='true']");
+    const n = el ? Number(el.dataset[attr]) : fb;
+    return Number.isFinite(n) ? n : fb;
+  };
+  const prev = practiceCfgFromSave();
+  const cfg = {
+    theme: ui.practiceTheme && STAGE_THEMES[ui.practiceTheme.value] ? ui.practiceTheme.value : prev.theme,
+    speed: clamp(pick(ui.practiceSpeedBtns, "speed", prev.speed), 0, 2),
+    wind: clamp(pick(ui.practiceWindBtns, "wind", prev.wind), 0, 3),
+    bias: clamp(pick(ui.practiceBiasBtns, "bias", prev.bias), 0, 3),
+    items: pick(ui.practiceItemsBtns, "items", prev.items) ? 1 : 0,
+  };
+  save.settings.practice = cfg;
+  saveNow();
+  return cfg;
+}
+function renderTrackList() {
+  const list = save.customTracks || [];
+  if (ui.trackCount) ui.trackCount.textContent = `${list.length}개`;
+  if (!ui.trackList) return;
+  if (!list.length) {
+    ui.trackList.innerHTML = `<div class="board-empty">저장한 바람길이 없어요. 설정을 고르고 이름을 붙여 저장해 보세요!</div>`;
+    return;
+  }
+  const themeName = (k) => (STAGE_THEMES[k] ? STAGE_THEMES[k].label : k);
+  ui.trackList.innerHTML = list
+    .map(
+      (t) => `<div class="track-row"><span class="track-name">${escapeHtml(t.name)}</span><span>${escapeHtml(themeName(t.theme))} · 돌풍 ${t.wind} · 쏠림 ${t.bias} · ${PRACTICE_SPEEDS[t.speed] || 4.6}m/s</span><button class="mini-btn" type="button" data-track-act="play" data-id="${escapeHtml(t.id)}">공연</button><button class="mini-btn" type="button" data-track-act="del" data-id="${escapeHtml(t.id)}">삭제</button></div>`
+    )
+    .join("");
+}
+function renderPracticeModal() {
+  syncPracticeInputs();
+  renderTrackList();
+  ui.trackStatus.textContent = "";
 }
 
 // ---------------------------------------------------------------------------
@@ -625,6 +1029,9 @@ function goTitle() {
   relaySession = null;
   run = null;
   results = null;
+  tutorial = null;
+  ghost = null;
+  bindCapture = null;
   resetInputs();
   scene = "title";
   dropGuard();
@@ -645,6 +1052,9 @@ function showStages(preferIdx) {
   relaySession = null;
   run = null;
   results = null;
+  tutorial = null;
+  ghost = null;
+  stageMode = "normal";
   resetInputs();
   scene = "stages";
   if (Number.isInteger(preferIdx) && isStageUnlocked(save, preferIdx)) stageIndex = clamp(preferIdx, 0, STAGES.length - 1);
@@ -652,6 +1062,7 @@ function showStages(preferIdx) {
   renderStages();
   computeLayout();
   syncOverlays();
+  ui.stageScreen.scrollTop = 0;
   engine.ensure();
   engine.startMenu();
   blurActive();
@@ -662,6 +1073,8 @@ function showStages(preferIdx) {
 }
 
 function renderStages() {
+  const recSel = stageRecord(STAGES[stageIndex].id);
+  if (!(recSel && recSel.cleared)) stageMode = "normal";
   ui.stageList.innerHTML = "";
   for (let i = 0; i < STAGES.length; i++) {
     const st = STAGES[i];
@@ -678,12 +1091,13 @@ function renderStages() {
     btn.setAttribute(
       "aria-label",
       unlocked
-        ? `${i + 1}번 무대 ${st.name}, ${st.length}미터, 별 ${stars}개${rec && rec.cleared ? `, 최고 ${fmt(rec.bestScore)}점` : ", 아직 클리어 전"}`
+        ? `${i + 1}번 무대 ${st.name}, ${st.length}미터, 별 ${stars}개${rec && rec.cleared ? `, 최고 ${fmt(rec.bestScore)}점${rec.challenge && rec.challenge.cleared ? `, 도전 별 ${rec.challenge.bestStars}개` : ""}` : ", 아직 클리어 전"}`
         : `${i + 1}번 무대 ${st.name}, 잠김. 이전 무대를 완주하면 열려요`
     );
     const num = unlocked ? String(i + 1) : `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>`;
     const starSpans = [0, 1, 2].map((k) => `<span class="${k < stars ? "on" : ""}">★</span>`).join("");
-    const status = rec && rec.cleared ? `최고 ${fmt(rec.bestScore)}점` : unlocked ? "도전 전" : "이전 무대 완주 후";
+    let status = rec && rec.cleared ? `최고 ${fmt(rec.bestScore)}점` : unlocked ? "도전 전" : "이전 무대 완주 후";
+    if (rec && rec.challenge && rec.challenge.cleared) status += ` · 도전★${rec.challenge.bestStars}`;
     btn.innerHTML = `
       <span class="stage-num">${num}</span>
       <span class="stage-info"><strong>${escapeHtml(st.name)}</strong><span>${escapeHtml(st.subtitle)} · ${st.length}m · 복주머니 ${st.pouchGoal}개</span></span>
@@ -697,17 +1111,39 @@ function updateStageDetail() {
   const st = STAGES[stageIndex];
   const rec = stageRecord(st.id);
   const stars = rec && rec.cleared ? rec.bestStars : 0;
-  ui.stageDetail.innerHTML = `<b>${escapeHtml(st.name)}</b> — ${escapeHtml(st.desc)}<br>길이 <b>${st.length}m</b> · 돌풍 <b>${st.gustStart}m</b>부터 · 복주머니 목표 <b>${st.pouchGoal}/${st.pouchCount}</b> · 현재 별 <b>${stars}/3</b>`;
-  ui.stageStartLabel.textContent = `「${st.name}」 공연 시작`;
-  ui.stageStartBtn.setAttribute("aria-label", `「${st.name}」 무대 공연 시작`);
+  const canChallenge = !!(rec && rec.cleared);
+  if (!canChallenge) stageMode = "normal";
+  const challenge = canChallenge && stageMode === "challenge";
+  const chStage = challenge ? makeChallengeStage(st) : null;
+  const chRec = rec && rec.challenge;
+  ui.stageModeBtns.querySelectorAll(".seg-btn").forEach((b) => {
+    const mode = b.dataset.mode;
+    b.setAttribute("aria-pressed", String(mode === stageMode));
+    if (mode === "challenge") b.disabled = !canChallenge;
+    b.textContent = mode === "challenge" ? (canChallenge ? "광대의 도전" : "광대의 도전 🔒") : "일반 공연";
+  });
+  ui.stageAssistBtn.setAttribute("aria-pressed", String(!!save.settings.assist));
+  ui.stageAssistBtn.textContent = save.settings.assist ? "도움 모드 켜짐" : "도움 모드 꺼짐";
+  const hot = hotFallBucket(save, st.id);
+  const heatTxt = hot ? ` · 자주 넘어지는 곳 <b>${hot.fromPct}~${hot.toPct}%</b> (${hot.count}회)` : "";
+  if (challenge) {
+    ui.stageDetail.innerHTML = `<b>${escapeHtml(st.name)} · 광대의 도전</b> — 강풍의 날! 속도·쏠림·돌풍이 강해지고 복주머니 목표가 ${chStage.pouchGoal}개로 오릅니다.<br>길이 <b>${st.length}m</b> · 돌풍 간격 <b>${Math.round(chStage.gustGap)}m</b> · 도전 별 <b>${chRec && chRec.cleared ? chRec.bestStars : 0}/3</b> · 도전 최고 <b>${chRec ? fmt(chRec.bestScore) + "점" : "기록 없음"}</b>${heatTxt}`;
+    ui.stageStartLabel.textContent = `「${st.name}」 도전 시작`;
+    ui.stageStartBtn.setAttribute("aria-label", `「${st.name}」 광대의 도전 시작`);
+  } else {
+    ui.stageDetail.innerHTML = `<b>${escapeHtml(st.name)}</b> — ${escapeHtml(st.desc)}<br>길이 <b>${st.length}m</b> · 돌풍 <b>${st.gustStart}m</b>부터 · 복주머니 목표 <b>${st.pouchGoal}/${st.pouchCount}</b> · 현재 별 <b>${stars}/3</b>${chRec && chRec.cleared ? ` · 도전 별 <b>${chRec.bestStars}/3</b>` : ""}${save.settings.assist ? " · 도움 모드(하트·부채 +1, 완화)" : ""}${heatTxt}`;
+    ui.stageStartLabel.textContent = `「${st.name}」 공연 시작`;
+    ui.stageStartBtn.setAttribute("aria-label", `「${st.name}」 무대 공연 시작`);
+  }
 }
 
 function selectStage(idx) {
   if (!Number.isInteger(idx) || idx < 0 || idx >= STAGES.length || !isStageUnlocked(save, idx)) return;
   stageIndex = idx;
+  stageMode = "normal";
   renderStages();
   const st = STAGES[idx];
-  ui.live.textContent = `${st.name} 무대가 선택되었습니다. ${st.length}미터, 복주머니 ${st.pouchGoal}개 목표.`;
+  announce(`${st.name} 무대가 선택되었습니다. ${st.length}미터, 복주머니 ${st.pouchGoal}개 목표.`);
 }
 function moveStageSelection(dir) {
   const order = STAGES.map((_, i) => i).filter((i) => isStageUnlocked(save, i));
@@ -726,10 +1162,15 @@ function resetInputs() {
   leftPointers.clear();
   rightPointers.clear();
   canvasPointers.clear();
+  if (gamepadState) {
+    // prev(버튼 에지 추적)는 유지해 일시정지 직후 같은 버튼으로 바로 재개되지 않게 한다
+    gamepadState.left = false;
+    gamepadState.right = false;
+  }
 }
 function currentInput() {
-  let l = keys.left || leftPointers.size > 0;
-  let r = keys.right || rightPointers.size > 0;
+  let l = keys.left || leftPointers.size > 0 || gamepadState.left;
+  let r = keys.right || rightPointers.size > 0 || gamepadState.right;
   for (const d of canvasPointers.values()) {
     if (d < 0) l = true;
     else if (d > 0) r = true;
@@ -748,7 +1189,7 @@ function updatePlayUI(force = false) {
   const charge = run.fanCharge;
   const fanText = `✦ ${charge}`;
   if (force || ui.btnFanCount.textContent !== fanText) ui.btnFanCount.textContent = fanText;
-  const fanLabel = `부채질 (Space) — 충전 ${charge}`;
+  const fanLabel = `부채질 (${bindDisplay("fan", true)}) — 충전 ${charge}`;
   if (force || ui.btnFan.getAttribute("aria-label") !== fanLabel) ui.btnFan.setAttribute("aria-label", fanLabel);
   ui.btnFan.dataset.empty = charge <= 0 || run.status !== "running" ? "1" : "0";
 }
@@ -775,18 +1216,363 @@ function doFan() {
   if (ok) {
     ui.btnFan.classList.add("pressed");
     setTimeout(() => ui.btnFan.classList.remove("pressed"), 110);
-    if (autoOpts) ui.btnFan.setAttribute("aria-pressed", "true");
   }
   return ok;
+}
+
+// ---------------------------------------------------------------------------
+// 고스트 레이스 (로컬)
+// ---------------------------------------------------------------------------
+function setupGhost(r) {
+  ghost = null;
+  if (!r) return;
+  let src = null;
+  if (r.mode === "stage" && !r.challenge && r.stageIndex >= 0) {
+    const rec = stageRecord(r.stage.id);
+    if (rec && rec.ghost && rec.ghost.length) src = { mode: "stage", stageIndex: r.stageIndex, trace: rec.ghost };
+  } else if (r.mode === "endless" && save.bestEndless && save.bestEndless.ghost && Number.isFinite(save.bestEndless.seed)) {
+    src = { mode: "endless", seed: save.bestEndless.seed, trace: save.bestEndless.ghost };
+  } else if (r.mode === "daily" && r.dateKey) {
+    const b = currentDailyBest(r.dateKey);
+    if (b && b.ghost && Number.isFinite(b.seed)) src = { mode: "daily", dateKey: r.dateKey, seed: b.seed, trace: b.ghost };
+  }
+  if (!src) return;
+  const gr = createRun({ mode: src.mode, stageIndex: src.stageIndex ?? 0, seed: src.seed, dateKey: src.dateKey });
+  ghost = { run: gr, trace: src.trace, idx: 0, step: 0, lastU: 0 };
+}
+function stepGhost() {
+  if (!ghost || ghost.run.status === "ended") return;
+  let u = ghost.lastU || 0;
+  while (ghost.idx < ghost.trace.length && ghost.trace[ghost.idx][0] <= ghost.step) {
+    u = ghost.trace[ghost.idx][1];
+    ghost.lastU = u;
+    ghost.idx++;
+  }
+  advance(ghost.run, PHYS.STEP, u);
+  drainEvents(ghost.run);
+  ghost.step++;
+}
+function recordTraceInput(u) {
+  const uq = Math.round(clamp(u, -1, 1) * 100) / 100;
+  if (uq !== recLast) {
+    recTrace.push([recStep, uq]);
+    recLast = uq;
+  }
+  recStep++;
+}
+function canRecordGhost(r) {
+  return !!r && !r.assistUsed && save.settings.sensitivity === "normal" && !r.challenge && !r.tutorial && !r.practiceConfig && (r.mode === "stage" || r.mode === "endless" || r.mode === "daily") && recTrace.length < 6000;
+}
+
+// ---------------------------------------------------------------------------
+// 연습 줄 · 체험 튜토리얼
+// ---------------------------------------------------------------------------
+function buildPracticeStage(cfg) {
+  const wind = cfg.wind;
+  const bias = cfg.bias;
+  const gustStart = [1e9, 26, 24, 22][wind];
+  const gustGap = [99, 26, 19, 14][wind];
+  const gustMin = [0, 0.42, 0.58, 0.8][wind];
+  const gustMax = [0, 0.55, 0.78, 1.05][wind];
+  const gustLen = [5, 5.6, 6.2, 7.0][wind];
+  return {
+    id: "practice",
+    name: "연습 줄",
+    subtitle: "자유 연습",
+    desc: "",
+    length: Infinity,
+    speed: PRACTICE_SPEEDS[cfg.speed] || 4.6,
+    stability: 1.45,
+    control: 3.05,
+    damping: 0.77,
+    biasAmp: [0, 0.14, 0.28, 0.42][bias],
+    biasFreq: 0.085,
+    biasPhase: 0,
+    gustStart,
+    gustGap,
+    gustMin,
+    gustMax,
+    gustLen,
+    pouchCount: 0,
+    pouchGoal: 0,
+    fanCount: 0,
+    seed: 4242,
+    theme: STAGE_THEMES[cfg.theme] ? cfg.theme : "village",
+    hints: [],
+  };
+}
+function buildTutorialStage() {
+  return {
+    id: "tutorial",
+    name: "체험 줄",
+    subtitle: "",
+    desc: "",
+    length: Infinity,
+    speed: 3.25,
+    stability: 0.95,
+    control: 3.3,
+    damping: 0.9,
+    biasAmp: 0,
+    biasFreq: 0.05,
+    biasPhase: 0,
+    gustStart: 1e9,
+    gustGap: 999,
+    gustMin: 0,
+    gustMax: 0,
+    gustLen: 5,
+    pouchCount: 0,
+    pouchGoal: 0,
+    fanCount: 0,
+    seed: 777,
+    theme: "village",
+    hints: [],
+  };
+}
+function startPracticeWithConfig(cfg) {
+  const copy = { ...cfg };
+  save.settings.practice = copy;
+  saveNow();
+  relaySession = null;
+  tutorial = null;
+  beginRun({
+    mode: "practice",
+    customStage: buildPracticeStage(copy),
+    noFail: true,
+    noItems: copy.items === 0,
+    hearts: 1,
+    fanMax: 4,
+    startFanCharge: 4,
+    practiceConfig: copy,
+  });
+}
+function startPractice() {
+  const cfg = savePracticeInputs();
+  if (modal) {
+    modal = null;
+    modalReturn = null;
+  }
+  startPracticeWithConfig(cfg);
+  announce("연습 줄 시작! 실패 없이 원하는 만큼 연습해요.", { force: true });
+}
+function finishPracticeExit() {
+  if (!run) {
+    goTitle();
+    return;
+  }
+  const dist = Math.floor(run.distance);
+  if (!run.tutorial && dist > (save.stats.practiceBest || 0)) save.stats.practiceBest = dist;
+  const newly = run.tutorial ? [] : evaluateAchievements(save);
+  saveNow();
+  updateTitleProgress();
+  const ret = run.tutorial ? (tutorial && tutorial.returnTo) || "stages" : "title";
+  if (run.tutorial) save.settings.tutorialSeen = true;
+  tutorial = null;
+  goTitle();
+  if (ret === "stages") showStages();
+  newly.forEach((id) => toastAchievement(id));
+  announce("연습을 마치고 돌아왔어요.", { force: true });
+}
+function tutorialStageStep() {
+  return tutorial ? tutorial.step : 0;
+}
+function renderTutorialCard() {
+  if (!tutorial || !ui.tutorialScreen) return;
+  const t = tutorial;
+  const dots = [0, 1, 2, 3].map((i) => `<i class="${i < t.step ? "done" : i === t.step && !t.done ? "on" : ""}"></i>`).join("");
+  ui.tutorialDots.innerHTML = dots;
+  ui.tutorialCard.classList.toggle("final", !!t.done);
+  const L = bindDisplay("left", true);
+  const R = bindDisplay("right", true);
+  const F = bindDisplay("fan", true);
+  if (t.done) {
+    ui.tutorialStepLabel.textContent = "체험 완료!";
+    ui.tutorialTitle.textContent = "준비 완료!";
+    ui.tutorialText.textContent = "이제 일곱 마당의 축제가 기다려요. 별 21개와 다섯 칭호, 그리고 나만의 바람길까지 도전해 보세요!";
+    ui.tutorialPrimaryBtn.hidden = false;
+    ui.tutorialPrimaryBtn.textContent = tutorialReturn === "stages" ? "축제 공연 시작" : "타이틀로";
+    ui.tutorialSkipBtn.hidden = true;
+    return;
+  }
+  ui.tutorialStepLabel.textContent = `체험 ${t.step + 1} / 4`;
+  ui.tutorialPrimaryBtn.hidden = true;
+  ui.tutorialSkipBtn.hidden = false;
+  ui.tutorialSkipBtn.textContent = "건너뛰기";
+  if (t.step === 0) {
+    ui.tutorialTitle.textContent = "균형 잡기";
+    ui.tutorialText.textContent = `${L} · ${R} 키(또는 화면 버튼)로 몸을 기울여 보세요. 0.22 넘게 기울였다가 가운데로 되돌리면 성공!`;
+  } else if (t.step === 1) {
+    ui.tutorialTitle.textContent = "부채질";
+    ui.tutorialText.textContent = `기울면 위험해요! ${F} 키나 부채질 버튼을 눌러 한 번에 되돌려 보세요.`;
+  } else if (t.step === 2) {
+    ui.tutorialTitle.textContent = "복주머니 줍기";
+    ui.tutorialText.textContent = "앞에 복주머니가 걸려 있어요. 오른쪽으로 살짝 기울이며 지나가면 주워져요!";
+  } else if (t.step === 3) {
+    ui.tutorialTitle.textContent = "돌풍 버티기";
+    ui.tutorialText.textContent = "돌풍이 옵니다! 오른쪽으로 미는 바람이니 왼쪽으로 버텨 6m를 넘겨 보세요.";
+  }
+}
+function setTutorialStep(step) {
+  if (!tutorial) return;
+  tutorial.step = step;
+  tutorial.flag = false;
+  if (run) {
+    run.x = 0;
+    run.v = 0;
+    run.grace = 0.8;
+    run.fanCooldown = 0;
+  }
+  if (step === 1) {
+    run.fanCharge = run.fanMax || 4;
+    run.x = 0.34;
+    run.v = 0.55;
+    run.fanUses = 0;
+    engine.play("gustWarn");
+  } else if (step === 2) {
+    tutorial.pouchTarget = run.pouchCount;
+    tutorial.nextPouchDelay = 0;
+    tutorial.pendingItemId = spawnTutorialPouch();
+    engine.play("click");
+  } else if (step === 3) {
+    tutorial.fallsAtStart = run.falls;
+    spawnTutorialGust();
+    engine.play("gustWarn");
+  }
+  renderTutorialCard();
+  syncOverlays();
+  announce(`${ui.tutorialTitle.textContent}. ${ui.tutorialText.textContent}`, { force: true });
+  engine.play("star", step);
+}
+function spawnTutorialPouch() {
+  if (!run) return null;
+  const id = 90000 + Math.floor(Math.random() * 100000);
+  const side = 1;
+  run.items.push({ id, type: "pouch", at: run.distance + 8.5, side, done: false, taken: false, missed: false });
+  run.items.sort((a, b) => a.at - b.at);
+  tutorial.pendingItemId = id;
+  tutorial.nextPouchDelay = 0.55;
+  return id;
+}
+function spawnTutorialGust() {
+  if (!run) return;
+  const g = { id: 99000 + Math.floor(Math.random() * 9000), at: run.distance + 9, len: 6, dir: 1, strength: 0.55, warned: false, started: false, skipped: false };
+  run.gusts.push(g);
+  tutorial.gust = g;
+  tutorial.fallsAtStart = run.falls;
+}
+function completeTutorial() {
+  if (!tutorial || tutorial.done) return;
+  tutorial.done = true;
+  tutorial.step = 4;
+  if (run) {
+    run.x = 0;
+    run.v = 0;
+    run.grace = 999;
+  }
+  engine.play("clear");
+  fx.confetti(W, H, ["#ffd166", "#ff8a5c", "#3bb3a1", "#f26b4e", "#fff3c9"], fxParticlesOn() ? 36 : 8);
+  haptic([25, 30, 25]);
+  renderTutorialCard();
+  announce("체험 완료! 이제 축제 공연을 시작할 수 있어요.", { force: true });
+}
+function updateTutorial() {
+  if (!tutorial || !run || tutorial.done) return;
+  const t = tutorial;
+  if (t.step === 0) {
+    if (Math.abs(run.x) >= 0.22) t.flag = true;
+    if (t.flag && Math.abs(run.x) < 0.12) setTutorialStep(1);
+  } else if (t.step === 1) {
+    if (run.fanUses >= 1) {
+      setTutorialStep(2);
+    } else if (run.status === "running") {
+      if (run.grace > 0.55) {
+        // 부활 직후에는 다시 기울어진 상태로 돌려 부채질을 시도할 수 있게 함
+        run.x = 0.34;
+        run.v = 0.55;
+      } else if (Math.abs(run.x) > 0.8) {
+        run.x = 0.34;
+        run.v = 0.5;
+      }
+    }
+  } else if (t.step === 2) {
+    if (run.pouchCount > t.pouchTarget) {
+      setTutorialStep(3);
+    } else {
+      const cur = run.items.find((it) => it.id === t.pendingItemId);
+      if (!cur || cur.done) {
+        // 놓쳤거나 지나갔으면 잠시 뒤 앞에 새 복주머니를 놓아 줌
+        t.nextPouchDelay = (t.nextPouchDelay || 0) - PHYS.STEP;
+        if (t.nextPouchDelay <= 0) {
+          t.nextPouchDelay = 0;
+          spawnTutorialPouch();
+        }
+      }
+      if (run.status === "running" && run.x > 0.9) {
+        run.x = 0.3;
+        run.v = 0.4;
+      }
+    }
+  } else if (t.step === 3) {
+    if (run.falls > t.fallsAtStart) {
+      // 떨어졌으면 새 돌풍으로 재시도
+      const g = run.gusts[run.gusts.length - 1];
+      if (g) g.skipped = true;
+      t.graceAfterFall = 0.5;
+      t.needNewGust = true;
+    }
+    if (t.needNewGust && run.status === "running" && run.grace < 0.4) {
+      t.needNewGust = false;
+      spawnTutorialGust();
+    }
+    const g = t.gust;
+    if (g && run.falls === t.fallsAtStart && run.distance > g.at + g.len + 1) {
+      completeTutorial();
+    }
+  }
+}
+function startTutorial(origin = "welcome") {
+  if (modal) {
+    modal = null;
+    modalReturn = null;
+  }
+  relaySession = null;
+  tutorialReturn = origin === "stages" ? "stages" : origin === "welcome" ? "stages" : "title";
+  tutorial = { active: true, step: 0, flag: false, done: false, pouchTarget: 0, gust: null, fallsAtStart: 0, pendingItemId: null, needNewGust: false, returnTo: tutorialReturn };
+  beginRun({
+    mode: "practice",
+    customStage: buildTutorialStage(),
+    noFail: true,
+    noItems: true,
+    hearts: 1,
+    fanMax: 4,
+    startFanCharge: 4,
+    tutorial: true,
+  });
+  tutorial.returnTo = tutorialReturn;
+  renderTutorialCard();
+  syncOverlays();
+  announce("체험 튜토리얼을 시작합니다. 1단계, 몸을 기울였다가 가운데로 되돌려 보세요.", { force: true });
+}
+function finishTutorial(goStages) {
+  const ret = tutorial ? tutorial.returnTo || "stages" : "stages";
+  tutorial = null;
+  save.settings.tutorialSeen = true;
+  saveNow();
+  resetInputs();
+  goTitle();
+  if (goStages && ret === "stages") showStages();
 }
 
 // ---------------------------------------------------------------------------
 // 런 시작 · 진행 · 종료
 // ---------------------------------------------------------------------------
 function modeIntro(run) {
-  if (run.mode === "stage") return `${run.stage.name} 무대 공연 시작! 왼쪽·오른쪽으로 균형을 잡고 ${run.stage.length}미터 줄을 건너요.`;
+  if (run.tutorial) return "체험 튜토리얼 시작! 안내에 따라 네 가지 동작을 익혀 봐요.";
+  if (run.mode === "stage") return `${run.stage.name}${run.challenge ? " 도전" : ""} 공연 시작! ${run.stage.length}미터 줄을 건너요.${run.assistUsed ? " 도움 모드가 적용됩니다." : ""}`;
   if (run.mode === "endless") return "끝없는 줄 도전 시작! 하트 3개로 최고 거리를 노려요.";
   if (run.mode === "daily") return `오늘의 바람, ${run.dailyMod.name} 도전 시작! 오늘은 모두 같은 바람이 불어요.`;
+  if (run.mode === "weekly") return `주간 챌린지 ${run.weekKey}, ${run.dailyMod.name} 도전 시작! 이번 주 모두 같은 바람이에요.`;
+  if (run.mode === "coop") return "한 줄 두 광대 시작! 플레이어 1은 균형, 플레이어 2는 부채질을 맡아요.";
+  if (run.mode === "practice") return "연습 줄 시작! 실패 없이 원하는 만큼 연습해요.";
   return `이어달리기 플레이어 ${(run.playerIdx || 0) + 1} 시작! 같은 바람으로 도전합니다.`;
 }
 
@@ -796,21 +1582,54 @@ function beginRun(opts = {}) {
     modal = null;
     modalReturn = null;
   }
-  run = createRun({ mode: opts.mode, stageIndex: opts.stageIndex ?? 0, seed: opts.seed, dateKey: opts.dateKey });
-  run.playerIdx = opts.mode === "relay" ? opts.playerIdx || 0 : -1;
-  if (opts.mode === "relay" && relaySession) relaySession.leg = run.playerIdx;
+  const mode = opts.mode;
+  const assist = mode === "stage" && !opts.challenge && !!save.settings.assist;
+  const mods = { controlMul: SENSITIVITY[save.settings.sensitivity] || 1 };
+  if (assist) {
+    mods.stabilityMul = 0.88;
+    mods.gustMul = 0.85;
+    mods.biasMul = 0.8;
+  }
+  const baseHearts = Number.isFinite(Number(opts.hearts)) ? Number(opts.hearts) : PHYS.HEARTS;
+  const baseFan = Number.isFinite(Number(opts.fanMax)) ? Number(opts.fanMax) : PHYS.FAN_MAX;
+  const fanBase = Number.isFinite(Number(opts.startFanCharge)) ? Number(opts.startFanCharge) : baseFan;
+  const fanMax = baseFan + (assist ? 1 : 0);
+  const hearts = baseHearts + (assist ? 1 : 0);
+  run = createRun({
+    mode,
+    stageIndex: opts.stageIndex ?? 0,
+    customStage: opts.customStage,
+    seed: opts.seed,
+    dateKey: opts.dateKey,
+    weekKey: opts.weekKey,
+    noFail: !!opts.noFail,
+    noItems: !!opts.noItems,
+    hearts,
+    fanMax,
+    startFanCharge: Math.min(fanMax, fanBase + (assist ? 1 : 0)),
+    mods,
+    challenge: !!opts.challenge,
+    challengeName: opts.challengeName || null,
+  });
+  run.assistUsed = assist;
+  run.practiceConfig = opts.practiceConfig || null;
+  run.tutorial = !!opts.tutorial;
+  run.playerIdx = mode === "relay" ? opts.playerIdx || 0 : -1;
+  if (mode === "relay" && relaySession) relaySession.leg = run.playerIdx;
+  if (!opts.tutorial) tutorial = null;
   results = null;
   scene = "playing";
   resetInputs();
-  particles = [];
-  floaters = [];
-  shake = 0;
+  fx.reset();
   coach = null;
   endTimer = 0;
   acc = 0;
   lastTs = performance.now();
-  fxFanAt = -10;
-  fxClearAt = -10;
+  shareBusy = false;
+  recTrace = [];
+  recLast = 0;
+  recStep = 0;
+  setupGhost(run);
   computeLayout();
   syncOverlays();
   updatePlayUI(true);
@@ -818,29 +1637,53 @@ function beginRun(opts = {}) {
   engine.play("start");
   pushGuard();
   blurActive();
-  ui.live.textContent = modeIntro(run);
+  if (opts.announce !== false) announce(modeIntro(run), { force: true });
 }
 
-function startStage(idx) {
+function startStage(idx, opts = {}) {
   const i = clamp(Number.isInteger(idx) ? idx : stageIndex, 0, STAGES.length - 1);
+  const st = STAGES[i];
+  const rec = stageRecord(st.id);
   if (!isStageUnlocked(save, i)) {
-    ui.live.textContent = "아직 잠긴 무대예요. 이전 무대를 먼저 완주해 주세요.";
+    announce("아직 잠긴 무대예요. 이전 무대를 먼저 완주해 주세요.");
     return;
   }
+  const challenge = !!opts.challenge && !!(rec && rec.cleared);
   stageIndex = i;
+  stageMode = challenge ? "challenge" : "normal";
   relaySession = null;
-  beginRun({ mode: "stage", stageIndex: i });
+  tutorial = null;
+  beginRun({
+    mode: "stage",
+    stageIndex: i,
+    customStage: challenge ? makeChallengeStage(st) : null,
+    challenge,
+    challengeName: challenge ? "강풍의 도전" : null,
+  });
 }
 function startEndless() {
   relaySession = null;
+  tutorial = null;
   beginRun({ mode: "endless" });
 }
 function startDaily(opts = {}) {
   relaySession = null;
+  tutorial = null;
   beginRun({ mode: "daily", dateKey: opts.dateKey });
+}
+function startWeekly(opts = {}) {
+  relaySession = null;
+  tutorial = null;
+  beginRun({ mode: "weekly", weekKey: opts.weekKey });
+}
+function startCoop() {
+  relaySession = null;
+  tutorial = null;
+  beginRun({ mode: "coop" });
 }
 function startRelay() {
   relaySession = { seed: randomSeed(), leg: 0, p1: null };
+  tutorial = null;
   beginRelayLeg(0);
 }
 function beginRelayLeg(leg) {
@@ -850,6 +1693,7 @@ function beginRelayLeg(leg) {
   }
   if (leg === 0) relaySession.p1 = null;
   relaySession.leg = leg;
+  tutorial = null;
   beginRun({ mode: "relay", seed: relaySession.seed, playerIdx: leg });
 }
 function restartCurrent() {
@@ -857,13 +1701,22 @@ function restartCurrent() {
     goTitle();
     return;
   }
+  if (tutorial) {
+    const origin = tutorial.returnTo === "stages" ? "welcome" : "help";
+    startTutorial(origin);
+    return;
+  }
   const mode = run.mode;
   const idx = run.stageIndex;
   const pid = run.playerIdx;
   const dk = run.dateKey;
-  if (mode === "stage") startStage(idx);
+  const pcfg = run.practiceConfig;
+  if (mode === "stage") startStage(idx, { challenge: run.challenge });
   else if (mode === "endless") startEndless();
   else if (mode === "daily") startDaily({ dateKey: dk });
+  else if (mode === "weekly") startWeekly({ weekKey: run.weekKey });
+  else if (mode === "coop") startCoop();
+  else if (mode === "practice") startPracticeWithConfig(pcfg || practiceCfgFromSave());
   else if (mode === "relay") {
     if (!relaySession) startRelay();
     else beginRelayLeg(pid || 0);
@@ -875,19 +1728,20 @@ function pauseGame() {
   engine.suspendAudio();
   resetInputs();
   scene = "paused";
-  const label =
-    run.mode === "stage"
-      ? `「${run.stage.name}」 ${Math.floor(run.distance)}/${run.stage.length}m · 하트 ${run.hearts}개`
-      : run.mode === "daily"
-        ? `오늘의 바람(${run.dailyMod.name}) · ${Math.floor(run.distance)}m · 하트 ${run.hearts}개`
-        : run.mode === "relay"
-          ? `이어달리기 플레이어 ${(run.playerIdx || 0) + 1} · ${Math.floor(run.distance)}m · 하트 ${run.hearts}개`
-          : `끝없는 줄 · ${Math.floor(run.distance)}m · 하트 ${run.hearts}개`;
+  let label;
+  if (run.tutorial) label = `체험 튜토리얼 · ${tutorialStageStep() + 1}/4 단계`;
+  else if (run.mode === "stage") label = `「${run.stage.name}」${run.challenge ? " 도전" : ""} · ${Math.floor(run.distance)}/${run.stage.length}m · 하트 ${run.hearts}개`;
+  else if (run.mode === "practice") label = `연습 줄 · ${Math.floor(run.distance)}m · ${STAGE_THEMES[themeKeyForRun(run)]?.label || ""}`;
+  else if (run.mode === "daily") label = `오늘의 바람(${run.dailyMod.name}) · ${Math.floor(run.distance)}m · 하트 ${run.hearts}개`;
+  else if (run.mode === "weekly") label = `주간 챌린지(${run.weekKey} · ${run.dailyMod.name}) · ${Math.floor(run.distance)}m · 하트 ${run.hearts}개`;
+  else if (run.mode === "coop") label = `한 줄 두 광대 · ${Math.floor(run.distance)}m · 하트 ${run.hearts}개`;
+  else if (run.mode === "relay") label = `이어달리기 플레이어 ${(run.playerIdx || 0) + 1} · ${Math.floor(run.distance)}m · 하트 ${run.hearts}개`;
+  else label = `끝없는 줄 · ${Math.floor(run.distance)}m · 하트 ${run.hearts}개`;
   ui.pauseDesc.textContent = label;
-  ui.pauseExitBtn.textContent = run.mode === "stage" ? "무대 선택" : "타이틀";
+  ui.pauseExitBtn.textContent = run.tutorial ? "체험 그만두기" : run.mode === "stage" ? "무대 선택" : run.mode === "practice" ? "연습 마치기" : "타이틀";
   syncOverlays();
   focusLater(ui.resumeBtn, () => scene === "paused");
-  ui.live.textContent = `일시정지. ${label}. 계속하기를 누르면 이어서 진행합니다.`;
+  announce(`일시정지. ${label}. 계속하기를 누르면 이어서 진행합니다.`, { force: true });
 }
 function resumeGame() {
   if (scene !== "paused") return;
@@ -898,12 +1752,20 @@ function resumeGame() {
   lastTs = performance.now();
   acc = 0;
   blurActive();
-  ui.live.textContent = "공연을 이어서 진행합니다.";
+  announce("이어서 진행합니다.", { force: true });
 }
 function pauseExit() {
   engine.resumeAudio();
   if (!run) {
     goTitle();
+    return;
+  }
+  if (tutorial) {
+    finishTutorial(false);
+    return;
+  }
+  if (run.mode === "practice") {
+    finishPracticeExit();
     return;
   }
   const mode = run.mode;
@@ -917,6 +1779,8 @@ function pauseExit() {
 // ---------------------------------------------------------------------------
 // 이벤트 → 사운드 · 파티클 · 코치
 // ---------------------------------------------------------------------------
+const FALL_REASON_LABEL = { gust: "돌풍에 밀림", over: "과하게 기울임", bias: "줄 쏠림", balance: "균형을 놓침" };
+
 function handleRunEvents(r) {
   const evs = drainEvents(r);
   if (!evs.length) return;
@@ -924,69 +1788,95 @@ function handleRunEvents(r) {
     switch (ev.type) {
       case "gustWarn": {
         engine.play("gustWarn");
+        cueCaption("♪ 돌풍 예고");
+        haptic(10);
         const dirText = ev.dir > 0 ? "오른쪽" : "왼쪽";
-        ui.live.textContent = `돌풍 예고! ${dirText}으로 부는 바람, 반대로 버텨요.`;
+        announce(`돌풍 예고! ${dirText}으로 부는 바람, 반대로 버텨요.`);
         break;
       }
       case "gustStart": {
         engine.play("gustStart", ev.dir);
-        if (!calmFx()) shake = Math.max(shake, 0.35);
+        cueCaption("♪ 돌풍!");
+        haptic([12, 18, 12]);
+        if (fxShakeOn()) fx.addShake(0.35);
         break;
       }
       case "fanUse": {
         engine.play("fanBoost");
-        fxFanAt = r.time;
+        cueCaption("♪ 부채질");
+        fx.state.fanAt = r.time;
         spawnFanBurst();
         break;
       }
       case "pouch": {
         engine.play("pouch", ev.count);
+        cueCaption("♪ 복주머니");
+        haptic(14);
         addFloaterAtItem(ev.at, ev.side, "+250", "#b45309");
         spawnItemBurst("pouch", ev.at, ev.side);
-        ui.live.textContent = `복주머니 획득! 지금까지 ${r.pouchCount}개${r.pouchGoal ? ` (목표 ${r.pouchGoal}개)` : ""}.`;
+        announce(`복주머니 획득! 지금까지 ${r.pouchCount}개${r.pouchGoal ? ` (목표 ${r.pouchGoal}개)` : ""}.`);
         break;
       }
       case "fanPickup": {
         engine.play("fanPickup", ev.bonus > 0);
+        cueCaption(ev.bonus > 0 ? "♪ 부채 +100" : "♪ 부채 충전");
+        haptic(12);
         addFloaterAtItem(ev.at, ev.side, ev.bonus > 0 ? "+100" : "부채 +1", ev.bonus > 0 ? "#a36600" : "#0f6b5a");
         spawnItemBurst("fan", ev.at, ev.side);
-        ui.live.textContent = ev.bonus > 0 ? "부채가 가득 차서 대신 100점을 얻었어요!" : `부채를 주워 충전했어요. 남은 부채질 ${r.fanCharge}칸.`;
+        announce(ev.bonus > 0 ? "부채가 가득 차서 대신 100점을 얻었어요!" : `부채를 주워 충전했어요. 남은 부채질 ${r.fanCharge}칸.`);
         break;
       }
       case "miss": {
         engine.play("miss");
+        cueCaption("♪ 놓침");
         addFloaterAtItem(ev.at, ev.side, "놓침", "#7c6a5c");
         break;
       }
       case "fall": {
         engine.play("fall");
-        if (!calmFx()) shake = Math.max(shake, 0.8);
+        cueCaption("♪ 추락");
+        haptic([50, 30, 55]);
+        if (fxShakeOn()) fx.addShake(0.8);
         spawnFallBurst(ev.side);
-        ui.live.textContent = ev.hearts > 0 ? `넘어졌어요! 남은 하트 ${ev.hearts}개.` : "하트를 모두 잃었어요!";
+        const reasonTxt = FALL_REASON_LABEL[ev.reason] || FALL_REASON_LABEL.balance;
+        r.lastFallReason = reasonTxt;
+        if (r.noFail) announce(`넘어졌어요. ${reasonTxt}. 다시 일어나요!`);
+        else if (ev.hearts > 0) announce(`넘어졌어요! ${reasonTxt}. 남은 하트 ${ev.hearts}개.`);
+        else announce(`하트를 모두 잃었어요. ${reasonTxt}.`, { force: true });
         break;
       }
       case "respawn": {
         engine.play("respawn");
-        ui.live.textContent = "다시 줄 위에 올랐어요. 잠시 바람이 멈춰요.";
+        cueCaption("♪ 다시 줄 위로");
+        if (r.mode === "practice") {
+          const reasonTxt = r.lastFallReason || "균형 상실";
+          coach = { text: `넘어진 이유: ${reasonTxt} — 잠시 무풍이에요. 다시 해 봐요!`, until: T + 4.2 };
+          announce(`다시 줄 위에 올랐어요. ${reasonTxt}.`);
+        } else announce("다시 줄 위에 올랐어요. 잠시 바람이 멈춰요.");
         break;
       }
       case "hint": {
-        coach = { text: ev.text, until: T + 5.2 };
-        ui.live.textContent = ev.text;
+        const text = formatHint(ev.text);
+        coach = { text, until: T + 5.4 };
+        announce(text, { force: true });
         engine.play("click");
         break;
       }
       case "clear": {
         engine.play("clear");
-        fxClearAt = r.time;
+        cueCaption("♪ 완주!");
+        haptic([25, 20, 30]);
+        fx.state.clearAt = r.time;
         spawnConfetti();
-        ui.live.textContent = `무대 완주! 별 ${ev.stars}개를 얻었어요.`;
+        announce(`무대 완주! 별 ${ev.stars}개를 얻었어요.`, { force: true });
         endTimer = 1.05;
         break;
       }
       case "fail": {
         engine.play("fail");
-        ui.live.textContent = "하트를 모두 잃어 도전이 끝났어요.";
+        cueCaption("♪ 도전 종료");
+        haptic([35, 40, 35]);
+        announce("하트를 모두 잃어 도전이 끝났어요.", { force: true });
         endTimer = 0.95;
         break;
       }
@@ -1010,46 +1900,123 @@ function updatePlaying(dt) {
   let steps = 0;
   while (acc >= PHYS.STEP && steps < 12 && scene === "playing" && run.status !== "ended") {
     const u = autoOpts ? autoInput(run) : currentInput();
+    recordTraceInput(u);
     advance(run, PHYS.STEP, u);
     handleRunEvents(run);
+    stepGhost();
+    if (tutorial) updateTutorial();
     acc -= PHYS.STEP;
     steps++;
+    if (scene !== "playing") break;
   }
   if (steps >= 12) acc = 0;
   if (run.status === "ended") acc = 0;
   updateFx(dt);
+  updateBalanceAudio(run);
   updatePlayUI();
+  updateHudMirror(dt);
+  if (tutorial && tutorial.active && tutorial.done) renderTutorialCard();
+}
+function updateBalanceAudio(r) {
+  if (!r || r.status !== "running" || r.grace > 0) return;
+  const ax = Math.abs(r.x);
+  if (ax > 0.78) {
+    if (T - lastHeartAt > 0.62) {
+      lastHeartAt = T;
+      engine.play("heart");
+      if (T - lastBalanceCapAt > 1.8) {
+        lastBalanceCapAt = T;
+        cueCaption("♪ 두근두근");
+      }
+    }
+  } else if (ax > 0.56) {
+    if (T - lastCreakAt > 0.8) {
+      lastCreakAt = T;
+      engine.play("creak");
+      if (T - lastBalanceCapAt > 1.8) {
+        lastBalanceCapAt = T;
+        cueCaption("♪ 줄이 삐걱");
+      }
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
-// 기록 저장
+// 기록 저장 · 업적
 // ---------------------------------------------------------------------------
+function recordStatsFor(r) {
+  const st = save.stats;
+  st.pouches = (st.pouches || 0) + (r.pouchCount || 0);
+  st.closeCalls = (st.closeCalls || 0) + (r.closeCalls || 0);
+  st.falls = (st.falls || 0) + (r.falls || 0);
+  st.distance = (st.distance || 0) + Math.floor(r.distance || 0);
+  st.fanUses = (st.fanUses || 0) + (r.fanUses || 0);
+}
+function collectAchievements() {
+  const ids = evaluateAchievements(save);
+  return ids.map((id) => achievementById(id)).filter(Boolean);
+}
+
 function finishStageRecord(r) {
   const idx = r.stageIndex;
   const st = STAGES[idx];
   const prev = stageRecord(st.id);
+  const challenge = !!r.challenge;
   const prevUnlockedNext = idx + 1 < STAGES.length && isStageUnlocked(save, idx + 1);
   const ev = evaluateStage(r);
   const score = scoreOf(r);
   const cleared = ev.cleared;
-  const newBest = cleared && (!prev || !prev.cleared || ev.stars > prev.bestStars || score > prev.bestScore);
+  const prevRec = challenge ? prev && prev.challenge : prev;
+  const newBest = cleared && (!prevRec || !prevRec.cleared || ev.stars > prevRec.bestStars || score > prevRec.bestScore);
   if (cleared) {
-    save.stages[st.id] = {
+    if (!save.stages[st.id]) {
+      save.stages[st.id] = { cleared: false, bestStars: 0, bestScore: 0, bestPouches: 0, bestFalls: 99, assistUsed: false, ghost: null };
+    }
+    const slot = save.stages[st.id];
+    const nextRec = {
       cleared: true,
-      bestStars: Math.max(prev && prev.cleared ? prev.bestStars : 0, ev.stars),
-      bestScore: Math.max(prev && prev.cleared ? prev.bestScore : 0, score),
-      bestPouches: Math.max(prev && prev.cleared ? prev.bestPouches : 0, r.pouchCount),
-      bestFalls: prev && prev.cleared ? Math.min(prev.bestFalls ?? 99, r.falls) : r.falls,
+      bestStars: Math.max(prevRec && prevRec.cleared ? prevRec.bestStars : 0, ev.stars),
+      bestScore: Math.max(prevRec && prevRec.cleared ? prevRec.bestScore : 0, score),
+      bestPouches: Math.max(prevRec && prevRec.cleared ? prevRec.bestPouches : 0, r.pouchCount),
+      bestFalls: prevRec && prevRec.cleared ? Math.min(prevRec.bestFalls ?? 99, r.falls) : r.falls,
     };
+    if (challenge) {
+      slot.challenge = { ...nextRec, assistUsed: false };
+    } else {
+      slot.cleared = true;
+      slot.bestStars = nextRec.bestStars;
+      slot.bestScore = nextRec.bestScore;
+      slot.bestPouches = nextRec.bestPouches;
+      slot.bestFalls = nextRec.bestFalls;
+      slot.assistUsed = !!slot.assistUsed || !!r.assistUsed;
+      if (newBest && r.trace) slot.ghost = r.trace.slice();
+    }
   }
   save.totalRuns = (save.totalRuns || 0) + 1;
+  recordStatsFor(r);
+  if (!challenge && Array.isArray(r.fallLog)) {
+    for (const f of r.fallLog) updateFallBucket(save, st.id, f.distance, st.length);
+  }
+  if (cleared && !challenge && r.fanUses === 0) save.stats.flags.noFanClear = true;
+  addHistory(save, {
+    mode: challenge ? "challenge" : "stage",
+    label: st.name + (challenge ? " 도전" : ""),
+    score,
+    distance: Math.floor(r.distance),
+    stars: cleared ? ev.stars : 0,
+    cleared,
+    assist: !!r.assistUsed,
+  });
+  const achievements = collectAchievements();
   saveNow();
   const nextUnlockedNow = idx + 1 < STAGES.length && isStageUnlocked(save, idx + 1);
-  const newlyUnlocked = cleared && !prevUnlockedNext && nextUnlockedNow;
-  const finalClear = cleared && idx === STAGES.length - 1 && !(prev && prev.cleared);
+  const newlyUnlocked = !challenge && cleared && !prevUnlockedNext && nextUnlockedNow;
+  const finalClear = !challenge && cleared && idx === STAGES.length - 1 && !(prev && prev.cleared);
   const allCleared = STAGES.every((s) => stageRecord(s.id) && stageRecord(s.id).cleared);
   return {
     kind: "stage",
+    challenge,
+    challengeName: r.challengeName || null,
     cleared,
     stars: ev.stars,
     objectives: ev.objectives,
@@ -1065,11 +2032,15 @@ function finishStageRecord(r) {
     falls: r.falls,
     fanUses: r.fanUses,
     fanPickups: r.fanPickups,
+    assistUsed: !!r.assistUsed,
+    closeCalls: r.closeCalls || 0,
+    fallLog: (r.fallLog || []).slice(),
     newBest,
     newlyUnlocked,
-    nextStage: nextUnlockedNow ? idx + 1 : null,
+    nextStage: !challenge && nextUnlockedNow ? idx + 1 : null,
     finalClear,
     allCleared,
+    achievements,
   };
 }
 function finishEndlessRecord(r) {
@@ -1078,37 +2049,157 @@ function finishEndlessRecord(r) {
   const entry = { score, distance, pouches: r.pouchCount, date: dailyKey() };
   const prev = save.bestEndless;
   const newRecord = !prev || score > prev.score || (score === prev.score && distance > prev.distance);
-  if (newRecord) save.bestEndless = { score, distance, pouches: r.pouchCount, date: entry.date };
+  if (newRecord) {
+    save.bestEndless = { score, distance, pouches: r.pouchCount, date: entry.date };
+    if (r.trace) {
+      save.bestEndless.seed = r.seed;
+      save.bestEndless.ghost = r.trace.slice();
+    }
+  }
   save.endlessTop = insertTop(save.endlessTop || [], entry, 5);
   save.totalRuns = (save.totalRuns || 0) + 1;
+  recordStatsFor(r);
+  addHistory(save, { mode: "endless", label: "끝없는 줄", score, distance, stars: 0, cleared: false, assist: false });
+  const achievements = collectAchievements();
   saveNow();
-  return { kind: "endless", entry, newRecord, best: save.bestEndless, top: save.endlessTop };
+  return {
+    kind: "endless",
+    entry,
+    newRecord,
+    best: save.bestEndless,
+    top: save.endlessTop,
+    score,
+    distance,
+    pouches: r.pouchCount,
+    fanUses: r.fanUses,
+    falls: r.falls,
+    closeCalls: r.closeCalls || 0,
+    fallLog: (r.fallLog || []).slice(),
+    achievements,
+  };
 }
 function finishDailyRecord(r) {
   const today = r.dateKey || dailyKey();
   const score = scoreOf(r);
   const distance = Math.floor(r.distance);
   const mod = r.dailyMod || dailyModifier(dailySeed(today));
-  let best = save.dailyBest && save.dailyBest.date === today ? save.dailyBest : null;
+  updateDailyStreak(save.stats.dailyStreak, today);
+  let best = save.bestDaily && save.bestDaily.date === today ? save.bestDaily : null;
   let top = save.dailyTop && save.dailyTop.date === today && Array.isArray(save.dailyTop.entries) ? save.dailyTop.entries : [];
   const newRecord = !best || score > best.score || (score === best.score && distance > best.distance);
   const entry = { score, distance, pouches: r.pouchCount, date: today };
-  if (newRecord) best = { date: today, score, distance, pouches: r.pouchCount };
+  if (newRecord) {
+    best = { date: today, score, distance, pouches: r.pouchCount };
+    if (r.trace) {
+      best.seed = r.seed;
+      best.ghost = r.trace.slice();
+    }
+  }
   top = insertTop(top, entry, 5);
-  save.dailyBest = best;
+  save.bestDaily = best;
   save.dailyTop = { date: today, entries: top };
   save.totalRuns = (save.totalRuns || 0) + 1;
+  recordStatsFor(r);
+  addHistory(save, { mode: "daily", label: `오늘의 바람 · ${mod.name}`, score, distance, stars: 0, cleared: false, assist: false });
+  const achievements = collectAchievements();
   saveNow();
-  return { kind: "daily", date: today, mod, newRecord, best, top, entry };
+  return {
+    kind: "daily",
+    date: today,
+    mod,
+    newRecord,
+    best,
+    top,
+    entry,
+    score,
+    distance,
+    pouches: r.pouchCount,
+    fanUses: r.fanUses,
+    falls: r.falls,
+    closeCalls: r.closeCalls || 0,
+    streak: save.stats.dailyStreak.count || 1,
+    bestStreak: save.stats.dailyStreak.best || 1,
+    fallLog: (r.fallLog || []).slice(),
+    achievements,
+  };
+}
+function finishWeeklyRecord(r) {
+  const wk = r.weekKey || weeklyKey();
+  const score = scoreOf(r);
+  const distance = Math.floor(r.distance);
+  const mod = r.dailyMod || dailyModifier(weeklySeed(wk));
+  let best = currentWeeklyBest(wk);
+  let top = currentWeeklyTop(wk);
+  const newRecord = !best || score > best.score || (score === best.score && distance > best.distance);
+  const entry = { score, distance, pouches: r.pouchCount, date: wk };
+  if (newRecord) best = { week: wk, score, distance, pouches: r.pouchCount };
+  top = insertTop(top, entry, 5);
+  save.weeklyBest = best;
+  save.weeklyTop = { week: wk, entries: top };
+  save.totalRuns = (save.totalRuns || 0) + 1;
+  recordStatsFor(r);
+  addHistory(save, { mode: "weekly", label: `주간 챌린지 · ${wk}`, score, distance, stars: 0, cleared: false, assist: false });
+  const achievements = collectAchievements();
+  saveNow();
+  return {
+    kind: "weekly",
+    week: wk,
+    date: wk,
+    mod,
+    newRecord,
+    best,
+    top,
+    entry,
+    score,
+    distance,
+    pouches: r.pouchCount,
+    fanUses: r.fanUses,
+    falls: r.falls,
+    closeCalls: r.closeCalls || 0,
+    fallLog: (r.fallLog || []).slice(),
+    achievements,
+  };
+}
+function finishCoopRecord(r) {
+  const score = scoreOf(r);
+  const distance = Math.floor(r.distance);
+  const entry = { score, distance, pouches: r.pouchCount, date: dailyKey() };
+  const prev = save.coopBest;
+  const newRecord = !prev || score > prev.score || (score === prev.score && distance > prev.distance);
+  if (newRecord) save.coopBest = entry;
+  save.coopTop = insertTop(save.coopTop || [], entry, 5);
+  save.totalRuns = (save.totalRuns || 0) + 1;
+  recordStatsFor(r);
+  addHistory(save, { mode: "coop", label: "한 줄 두 광대", score, distance, stars: 0, cleared: false, assist: false });
+  const achievements = collectAchievements();
+  saveNow();
+  return {
+    kind: "coop",
+    entry,
+    newRecord,
+    best: save.coopBest,
+    top: save.coopTop,
+    score,
+    distance,
+    pouches: r.pouchCount,
+    fanUses: r.fanUses,
+    falls: r.falls,
+    closeCalls: r.closeCalls || 0,
+    fallLog: (r.fallLog || []).slice(),
+    achievements,
+  };
 }
 function finishRelayLeg(r) {
   const legData = { score: scoreOf(r), distance: Math.floor(r.distance), pouches: r.pouchCount, fanUses: r.fanUses, falls: r.falls };
+  recordStatsFor(r);
   if ((r.playerIdx || 0) === 0) {
     if (!relaySession) relaySession = { seed: r.seed, leg: 0, p1: null };
     relaySession.p1 = legData;
     save.totalRuns = (save.totalRuns || 0) + 1;
+    addHistory(save, { mode: "relay", label: "이어달리기 1P", score: legData.score, distance: legData.distance, stars: 0, cleared: false, assist: false });
+    const achievements = collectAchievements();
     saveNow();
-    return { kind: "relay-pass", p1: legData };
+    return { kind: "relay-pass", p1: legData, achievements, fallLog: (r.fallLog || []).slice(), closeCalls: r.closeCalls || 0 };
   }
   const p1 = relaySession && relaySession.p1 ? relaySession.p1 : { score: 0, distance: 0, pouches: 0, fanUses: 0, falls: 0 };
   const p2 = legData;
@@ -1127,20 +2218,26 @@ function finishRelayLeg(r) {
     };
   }
   save.totalRuns = (save.totalRuns || 0) + 1;
+  addHistory(save, { mode: "relay", label: "이어달리기 2P", score: legData.score, distance: legData.distance, stars: 0, cleared: false, assist: false });
+  const achievements = collectAchievements();
   saveNow();
   const best = save.relayBest;
   relaySession = null;
-  return { kind: "relay-final", p1, p2, combined, totalDistance, winner, newRecord, best };
+  return { kind: "relay-final", p1, p2, combined, totalDistance, winner, newRecord, best, achievements, fallLog: (r.fallLog || []).slice(), closeCalls: r.closeCalls || 0 };
 }
 
 function finalizeRun() {
   if (!run || scene !== "playing") return;
   const r = run;
+  r.trace = canRecordGhost(r) ? recTrace.slice() : null;
   let res;
   if (r.mode === "stage") res = finishStageRecord(r);
   else if (r.mode === "endless") res = finishEndlessRecord(r);
   else if (r.mode === "daily") res = finishDailyRecord(r);
+  else if (r.mode === "weekly") res = finishWeeklyRecord(r);
+  else if (r.mode === "coop") res = finishCoopRecord(r);
   else res = finishRelayLeg(r);
+  if (!res.achievements) res.achievements = [];
   results = res;
   scene = "results";
   resultAt = performance.now();
@@ -1149,6 +2246,9 @@ function finalizeRun() {
   renderResults(res);
   syncOverlays();
   focusLater(ui.resultsPrimary, () => scene === "results" && !modal);
+  if (res.achievements.length) {
+    setTimeout(() => res.achievements.forEach((ach) => toastAchievement(ach.id)), 650);
+  }
 }
 
 function resetResultStars(n, animate) {
@@ -1175,6 +2275,26 @@ function setStarsHidden(hidden) {
   ui.resultStars.hidden = hidden;
 }
 
+function fallSummaryHtml(res) {
+  const log = res.fallLog || [];
+  const cc = res.closeCalls || 0;
+  let html = "";
+  if (res.kind === "stage" && res.cleared && log.length === 0) {
+    html += `<p class="daily-note" style="margin:0 0 8px">한 번도 넘어지지 않았어요!${cc > 0 ? ` · 아슬아슬한 순간 ${cc}번 버팀` : ""}</p>`;
+    return html;
+  }
+  const parts = [];
+  if (log.length) parts.push(`추락 원인: ${log.slice(-3).map((f) => `${Math.round(f.distance)}m ${FALL_REASON_LABEL[f.reason] || "균형 상실"}`).join(" · ")}`);
+  if (cc > 0) parts.push(`아슬아슬한 순간 ${cc}번`);
+  if (parts.length) html += `<p class="daily-note" style="margin:0 0 8px">${escapeHtml(parts.join(" · "))}</p>`;
+  return html;
+}
+function achievementsHtml(res) {
+  if (!res.achievements || !res.achievements.length) return "";
+  return `<div class="rec-section-title" style="margin-top:8px">새 업적 <small>${res.achievements.length}개</small></div><div class="board">${res.achievements
+    .map((a) => `<div class="history-row"><span><b>${escapeHtml(a.name)}</b> · ${escapeHtml(a.desc)}</span></div>`)
+    .join("")}</div>`;
+}
 function renderResults(res) {
   // 공통 초기화
   ui.resultsEyebrow.textContent = "";
@@ -1191,6 +2311,7 @@ function renderResults(res) {
   ui.resultsNote.classList.remove("final");
   ui.resultsSecondary.hidden = true;
   ui.resultsExtraBtn.hidden = true;
+  ui.resultsShareBtn.hidden = true;
   ui.resultsPrimarySub.hidden = true;
   ui.resultsPanel.classList.remove("wide-result");
   setStarsHidden(true);
@@ -1198,16 +2319,19 @@ function renderResults(res) {
 
   if (res.kind === "stage") {
     const cleared = res.cleared;
-    ui.resultsEyebrow.textContent = cleared ? "공연 성공!" : "아직 아쉬워요";
+    const ch = !!res.challenge;
+    ui.resultsEyebrow.textContent = ch ? (cleared ? "광대의 도전 성공!" : "도전 실패") : cleared ? "공연 성공!" : "아직 아쉬워요";
     ui.resultsTitle.textContent = res.stageName;
     ui.resultsSub.textContent = cleared
-      ? `${res.stageIndex + 1}번째 무대 · ${res.length}m 완주 · ${res.falls === 0 ? "무실족!" : `${res.falls}번 추락`}`
-      : `${res.stageIndex + 1}번째 무대 · 하트를 모두 잃었어요`;
+      ? `${res.stageIndex + 1}번째 무대 · ${ch ? "광대의 도전 · " : ""}${res.length}m 완주 · ${res.falls === 0 ? "무실족!" : `${res.falls}번 추락`}`
+      : `${res.stageIndex + 1}번째 무대${ch ? " · 광대의 도전" : ""} · 하트를 모두 잃었어요`;
     setStarsHidden(false);
     resetResultStars(cleared ? res.stars : 0, cleared);
     ui.resultStars.setAttribute("aria-label", `별 ${cleared ? res.stars : 0}개`);
     if (res.newBest) ui.resultsBadges.insertAdjacentHTML("beforeend", '<span class="badge">새 기록!</span>');
-    if (res.finalClear) ui.resultsBadges.insertAdjacentHTML("beforeend", '<span class="badge violet">5개 무대 완주!</span>');
+    if (ch && cleared) ui.resultsBadges.insertAdjacentHTML("beforeend", '<span class="badge violet">도전 클리어!</span>');
+    if (res.assistUsed) ui.resultsBadges.insertAdjacentHTML("beforeend", '<span class="badge mint">도움 모드</span>');
+    if (res.finalClear) ui.resultsBadges.insertAdjacentHTML("beforeend", '<span class="badge violet">모든 무대 완주!</span>');
     else if (res.allCleared) ui.resultsBadges.insertAdjacentHTML("beforeend", '<span class="badge violet">모든 무대 클리어</span>');
     ui.resultsScoreLabel.textContent = "이번 판 점수";
     ui.resultsScore.innerHTML = `${fmt(res.score)}<small>점</small>`;
@@ -1221,25 +2345,29 @@ function renderResults(res) {
     ui.resultsObjectives.innerHTML = res.objectives
       .map((o) => `<li class="${o.met ? "met" : ""}"><span class="mark" aria-hidden="true">${o.met ? "✓" : "–"}</span><span>${escapeHtml(o.label)}</span></li>`)
       .join("");
-    const nextIdx = res.nextStage !== null && isStageUnlocked(save, res.nextStage) ? res.nextStage : null;
+    const nextIdx = !ch && res.nextStage !== null && isStageUnlocked(save, res.nextStage) ? res.nextStage : null;
     if (cleared) {
-      if (res.newlyUnlocked && nextIdx !== null) {
+      const notes = [];
+      if (res.finalClear) notes.push("설맞이 눈밭 줄까지 모두 완주했어요! 일곱 무대에서 별 3개씩 모아 최고 칭호에 도전해 보세요.");
+      else if (res.newlyUnlocked && nextIdx !== null) notes.push(`다음 무대 「${STAGES[nextIdx].name}」가 열렸어요!`);
+      if (res.stars < 3) {
+        const prefix = ch ? "도전 별 3개까지: " : "다음 별까지: ";
+        if (res.pouches < res.pouchGoal) notes.push(`${prefix}복주머니 ${res.pouchGoal - res.pouches}개 더! (${res.pouches}/${res.pouchGoal})`);
+        else notes.push(`${prefix}한 번도 넘어지지 않기!`);
+      } else if (ch) {
+        notes.push("도전 무대 별 3개를 모두 모았어요. 다른 무대 도전에도 도전해 보세요!");
+      }
+      if (notes.length) {
         ui.resultsNote.hidden = false;
-        ui.resultsNote.textContent = `다음 무대 「${STAGES[nextIdx].name}」가 열렸어요!`;
-      } else if (res.finalClear) {
-        ui.resultsNote.hidden = false;
-        ui.resultsNote.classList.add("final");
-        ui.resultsNote.textContent = "보름달 축제까지 모두 완주했어요! 모든 무대에서 별 3개를 모아 최고 칭호에 도전해 보세요.";
-      } else if (res.stars < 3) {
-        ui.resultsNote.hidden = false;
-        if (res.pouches < res.pouchGoal) ui.resultsNote.textContent = `복주머니를 ${res.pouchGoal}개 모으면 두 번째 별을 받아요. (${res.pouches}/${res.pouchGoal})`;
-        else ui.resultsNote.textContent = "한 번도 넘어지지 않으면 세 번째 별을 받아요!";
+        if (res.finalClear) ui.resultsNote.classList.add("final");
+        ui.resultsNote.innerHTML = notes.map((t) => `<span style="display:block">${escapeHtml(t)}</span>`).join("");
       }
     } else {
       ui.resultsNote.hidden = false;
-      ui.resultsNote.textContent = "돌풍 예고 화살표를 보고 반대로 버티거나, 위험할 때 부채질(Space)로 되돌려 보세요.";
+      ui.resultsNote.textContent = "돌풍 예고 화살표를 보고 반대로 버티거나, 위험할 때 부채질로 되돌려 보세요.";
     }
-    if (cleared && nextIdx !== null) {
+    ui.resultsExtra.innerHTML = fallSummaryHtml(res) + achievementsHtml(res);
+    if (cleared && nextIdx !== null && !ch) {
       ui.resultsPrimaryLabel.textContent = "다음 무대 도전";
       ui.resultsPrimarySub.hidden = false;
       ui.resultsPrimarySub.textContent = `「${STAGES[nextIdx].name}」`;
@@ -1249,19 +2377,23 @@ function renderResults(res) {
       res.primary = "next";
       res.nextStage = nextIdx;
     } else {
-      ui.resultsPrimaryLabel.textContent = cleared ? "한 번 더" : "다시 도전";
+      ui.resultsPrimaryLabel.textContent = ch ? (cleared ? "한 번 더" : "다시 도전") : cleared ? "한 번 더" : "다시 도전";
       ui.resultsPrimarySub.hidden = true;
-      ui.resultsPrimary.setAttribute("aria-label", cleared ? "이 무대를 한 번 더 공연" : "이 무대에 다시 도전");
+      ui.resultsPrimary.setAttribute("aria-label", ch ? "도전 무대에 다시 도전" : cleared ? "이 무대를 한 번 더 공연" : "이 무대에 다시 도전");
       res.primary = "replay";
+      res.nextStage = null;
     }
     ui.resultsHome.textContent = "무대 선택";
     ui.resultsHome.setAttribute("aria-label", "무대 선택으로 돌아가기");
-    ui.resultsKeyhint.textContent = "Enter로 계속 · R 다시 도전 · Esc 무대 선택";
-  } else if (res.kind === "endless") {
-    ui.resultsEyebrow.textContent = "도전 종료";
-    ui.resultsTitle.textContent = "끝없는 줄";
+    ui.resultsShareBtn.hidden = false;
+    ui.resultsKeyhint.textContent = ch ? "Enter로 도전 다시 · R 다시 도전 · Esc 무대 선택" : "Enter로 계속 · R 다시 도전 · Esc 무대 선택";
+  } else if (res.kind === "endless" || res.kind === "coop") {
+    const isCoop = res.kind === "coop";
+    ui.resultsEyebrow.textContent = isCoop ? "한 줄 두 광대" : "도전 종료";
+    ui.resultsTitle.textContent = isCoop ? "협동 공연 종료" : "끝없는 줄";
     ui.resultsSub.textContent = `${res.entry.distance}m · 복주머니 ${res.entry.pouches}개`;
     if (res.newRecord) ui.resultsBadges.insertAdjacentHTML("beforeend", '<span class="badge">새 기록!</span>');
+    if (isCoop) ui.resultsBadges.insertAdjacentHTML("beforeend", '<span class="badge mint">1P 균형 · 2P 부채질</span>');
     ui.resultsScoreLabel.textContent = "이번 판 점수";
     ui.resultsScore.innerHTML = `${fmt(res.entry.score)}<small>점</small>`;
     ui.resultsStats.className = "stats-grid";
@@ -1270,43 +2402,46 @@ function renderResults(res) {
       <div class="stat-cell"><dt>복주머니</dt><dd>${res.entry.pouches}<small>개</small></dd></div>
       <div class="stat-cell"><dt>내 최고</dt><dd>${fmt(res.best.score)}<small>점</small></dd></div>
       <div class="stat-cell"><dt>최고 거리</dt><dd>${res.best.distance}<small>m</small></dd></div>`;
-    ui.resultsExtra.innerHTML = `<div class="rec-section-title" style="margin-top:0">끝없는 줄 TOP 5 <small>점수 순</small></div>${boardHtml(res.top, "아직 기록이 없어요.")}`;
+    ui.resultsExtra.innerHTML = `<div class="rec-section-title" style="margin-top:0">${isCoop ? "한 줄 두 광대 TOP 5" : "끝없는 줄 TOP 5"} <small>점수 순</small></div>${boardHtml(res.top, "아직 기록이 없어요.")}${fallSummaryHtml(res)}${achievementsHtml(res)}`;
     ui.resultsNote.hidden = false;
-    ui.resultsNote.textContent = res.newRecord
-      ? "새 최고 기록을 세웠어요! 다음엔 더 멀리 가 볼까요?"
-      : `최고 기록까지 ${fmt(Math.max(0, res.best.score - res.entry.score))}점 남았어요.`;
+    ui.resultsNote.textContent = res.newRecord ? "새 최고 기록을 세웠어요! 다음엔 더 멀리 가 볼까요?" : `최고 기록까지 ${fmt(Math.max(0, res.best.score - res.entry.score))}점 남았어요.`;
     ui.resultsPrimaryLabel.textContent = "한 번 더";
     ui.resultsPrimarySub.hidden = false;
-    ui.resultsPrimarySub.textContent = "같은 마음으로 다시 도전";
-    ui.resultsPrimary.setAttribute("aria-label", "끝없는 줄에 한 번 더 도전");
+    ui.resultsPrimarySub.textContent = isCoop ? "두 광대의 호흡으로 다시 도전" : "같은 마음으로 다시 도전";
+    ui.resultsPrimary.setAttribute("aria-label", isCoop ? "한 줄 두 광대에 한 번 더 도전" : "끝없는 줄에 한 번 더 도전");
     ui.resultsExtraBtn.hidden = false;
     ui.resultsExtraBtn.textContent = "기록 보기";
+    ui.resultsShareBtn.hidden = false;
     ui.resultsKeyhint.textContent = "Enter 한 번 더 · Esc 처음으로";
     res.primary = "replay";
-  } else if (res.kind === "daily") {
-    ui.resultsEyebrow.textContent = "오늘의 바람";
+  } else if (res.kind === "daily" || res.kind === "weekly") {
+    const isWk = res.kind === "weekly";
+    ui.resultsEyebrow.textContent = isWk ? "주간 챌린지" : "오늘의 바람";
     ui.resultsTitle.textContent = res.mod.name;
     ui.resultsSub.textContent = `${res.date} · ${res.mod.desc}`;
-    if (res.newRecord) ui.resultsBadges.insertAdjacentHTML("beforeend", '<span class="badge">오늘의 최고 기록!</span>');
-    ui.resultsScoreLabel.textContent = "오늘의 점수";
+    if (res.newRecord) ui.resultsBadges.insertAdjacentHTML("beforeend", `<span class="badge">${isWk ? "이번 주 최고 기록!" : "오늘의 최고 기록!"}</span>`);
+    if (isWk) ui.resultsBadges.insertAdjacentHTML("beforeend", '<span class="badge mint">주간 도전</span>');
+    if (!isWk && res.streak > 1) ui.resultsBadges.insertAdjacentHTML("beforeend", `<span class="badge mint">${res.streak}일 연속 참여!</span>`);
+    ui.resultsScoreLabel.textContent = isWk ? "이번 주 점수" : "오늘의 점수";
     ui.resultsScore.innerHTML = `${fmt(res.entry.score)}<small>점</small>`;
     ui.resultsStats.className = "stats-grid";
     ui.resultsStats.innerHTML = `
       <div class="stat-cell"><dt>거리</dt><dd>${res.entry.distance}<small>m</small></dd></div>
       <div class="stat-cell"><dt>복주머니</dt><dd>${res.entry.pouches}<small>개</small></dd></div>
-      <div class="stat-cell"><dt>오늘 최고</dt><dd>${fmt(res.best.score)}<small>점</small></dd></div>
-      <div class="stat-cell"><dt>오늘 최고 거리</dt><dd>${res.best.distance}<small>m</small></dd></div>`;
-    ui.resultsExtra.innerHTML = `<div class="rec-section-title" style="margin-top:0">오늘의 바람 TOP 5 <small>${res.date}</small></div>${boardHtml(res.top, "오늘의 첫 기록을 세워 보세요!")}`;
+      <div class="stat-cell"><dt>${isWk ? "이번 주 최고" : "오늘 최고"}</dt><dd>${fmt(res.best.score)}<small>점</small></dd></div>
+      <div class="stat-cell"><dt>최고 거리</dt><dd>${res.best.distance}<small>m</small></dd></div>`;
+    ui.resultsExtra.innerHTML = `<div class="rec-section-title" style="margin-top:0">${isWk ? "주간 챌린지" : "오늘의 바람"} TOP 5 <small>${res.date}</small></div>${boardHtml(res.top, isWk ? "이번 주 첫 기록을 세워 보세요!" : "오늘의 첫 기록을 세워 보세요!")}${fallSummaryHtml(res)}${achievementsHtml(res)}`;
     ui.resultsNote.hidden = false;
     ui.resultsNote.textContent = res.newRecord
-      ? "오늘의 최고 기록을 세웠어요! 내일은 또 다른 바람이 불어와요."
-      : `오늘 최고 기록까지 ${fmt(Math.max(0, res.best.score - res.entry.score))}점 남았어요.`;
+      ? isWk ? "이번 주 최고 기록을 세웠어요! 다음 주엔 또 다른 바람이 불어와요." : "오늘의 최고 기록을 세웠어요! 내일은 또 다른 바람이 불어와요."
+      : `${isWk ? "이번 주" : "오늘"} 최고 기록까지 ${fmt(Math.max(0, res.best.score - res.entry.score))}점 남았어요.`;
     ui.resultsPrimaryLabel.textContent = "한 번 더";
     ui.resultsPrimarySub.hidden = false;
     ui.resultsPrimarySub.textContent = "같은 바람에 다시 도전";
-    ui.resultsPrimary.setAttribute("aria-label", "오늘의 바람에 한 번 더 도전");
+    ui.resultsPrimary.setAttribute("aria-label", `${isWk ? "주간 챌린지" : "오늘의 바람"}에 한 번 더 도전`);
     ui.resultsExtraBtn.hidden = false;
     ui.resultsExtraBtn.textContent = "기록 보기";
+    ui.resultsShareBtn.hidden = false;
     ui.resultsKeyhint.textContent = "Enter 한 번 더 · Esc 처음으로";
     res.primary = "replay";
   } else if (res.kind === "relay-pass") {
@@ -1322,6 +2457,7 @@ function renderResults(res) {
       <div class="stat-cell"><dt>복주머니</dt><dd>${res.p1.pouches}<small>개</small></dd></div>
       <div class="stat-cell"><dt>부채질</dt><dd>${res.p1.fanUses}<small>회</small></dd></div>
       <div class="stat-cell"><dt>추락</dt><dd>${res.p1.falls}<small>회</small></dd></div>`;
+    ui.resultsExtra.innerHTML = fallSummaryHtml(res) + achievementsHtml(res);
     ui.resultsNote.hidden = false;
     ui.resultsNote.textContent = "플레이어 2도 같은 바람·같은 아이템으로 도전합니다. 두 사람의 점수를 합산해 승부를 가려요!";
     ui.resultsPrimaryLabel.textContent = "플레이어 2 시작";
@@ -1341,17 +2477,16 @@ function renderResults(res) {
     ui.resultsScore.innerHTML = `${fmt(res.combined)}<small>점</small>`;
     const card = (n, d) =>
       `<div class="relay-card${res.winner === n ? " winner" : ""}"><div class="who"><span>플레이어 ${n}</span><em>${res.winner === n ? "승리!" : res.winner === 0 ? "무승부" : ""}</em></div><strong>${fmt(d.score)}<small style="font-size:12px;font-weight:800;color:var(--ink-soft)">점</small></strong><span>${d.distance}m · 복주머니 ${d.pouches}개 · 부채질 ${d.fanUses}회</span></div>`;
-    ui.resultsExtra.innerHTML = `<div class="relay-grid">${card(1, res.p1)}${card(2, res.p2)}</div>`;
+    ui.resultsExtra.innerHTML = `<div class="relay-grid">${card(1, res.p1)}${card(2, res.p2)}</div>${achievementsHtml(res)}`;
     ui.resultsNote.hidden = false;
-    ui.resultsNote.textContent = res.newRecord
-      ? "최고 합산 기록을 세웠어요! 환상의 호흡이었어요."
-      : `최고 합산 기록은 ${fmt(res.best.combined)}점이에요. 다시 도전해 볼까요?`;
+    ui.resultsNote.textContent = res.newRecord ? "최고 합산 기록을 세웠어요! 환상의 호흡이었어요." : `최고 합산 기록은 ${fmt(res.best.combined)}점이에요. 다시 도전해 볼까요?`;
     ui.resultsPrimaryLabel.textContent = "다시 이어달리기";
     ui.resultsPrimarySub.hidden = false;
     ui.resultsPrimarySub.textContent = "새로운 바람으로 한 번 더";
     ui.resultsPrimary.setAttribute("aria-label", "이어달리기에 다시 도전");
     ui.resultsExtraBtn.hidden = false;
     ui.resultsExtraBtn.textContent = "기록 보기";
+    ui.resultsShareBtn.hidden = false;
     ui.resultsKeyhint.textContent = "Enter 다시 이어달리기 · Esc 처음으로";
     res.primary = "restart-relay";
   }
@@ -1361,20 +2496,22 @@ function performPrimary() {
   if (!results) return;
   const res = results;
   if (res.kind === "stage") {
-    if (res.primary === "next" && res.nextStage !== null) startStage(res.nextStage);
-    else startStage(res.stageIndex);
+    if (res.primary === "next" && res.nextStage !== null && !res.challenge) startStage(res.nextStage);
+    else startStage(res.stageIndex, { challenge: !!res.challenge });
   } else if (res.kind === "endless") startEndless();
   else if (res.kind === "daily") startDaily();
+  else if (res.kind === "weekly") startWeekly({ weekKey: res.week });
+  else if (res.kind === "coop") startCoop();
   else if (res.kind === "relay-pass") beginRelayLeg(1);
   else if (res.kind === "relay-final") startRelay();
 }
 function performSecondary() {
   if (!results) return;
-  if (results.kind === "stage") startStage(results.stageIndex);
+  if (results.kind === "stage") startStage(results.stageIndex, { challenge: false });
 }
 function performExtra() {
   if (!results) return;
-  if (results.kind === "endless" || results.kind === "daily" || results.kind === "relay-final") openModal("records");
+  if (["endless", "daily", "weekly", "coop", "relay-final"].includes(results.kind)) openModal("records");
 }
 function resultsHome() {
   if (results && results.kind === "stage") showStages(results.stageIndex);
@@ -1388,15 +2525,11 @@ function resultsEscape() {
   if (results.kind === "stage") showStages(results.stageIndex);
   else goTitle();
 }
-let resultAt = 0;
 
-// ---------------------------------------------------------------------------
-// 렌더링 — 축제 하늘 · 마을 · 줄 · 광대 · HUD
-// ---------------------------------------------------------------------------
 const PI2 = Math.PI * 2;
 let view = null;
 function calmFx() {
-  return !!save.settings.reduceFx || prefersReducedMotion;
+  return !fxAmbientOn();
 }
 function viewAnchor() {
   return view ? view.anchorX : layout.anchorX;
@@ -1442,11 +2575,12 @@ function heartPath(cx, cy, s) {
   ctx.closePath();
 }
 function drawGlass(x, y, w, h, r) {
+  const hc = save.settings.contrast === "high";
   rrPath(x, y, w, h, r);
-  ctx.fillStyle = "rgba(255,247,233,0.9)";
+  ctx.fillStyle = hc ? "rgba(255,253,247,0.98)" : "rgba(255,247,233,0.92)";
   ctx.fill();
-  ctx.strokeStyle = "rgba(90,52,24,0.18)";
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = hc ? "rgba(59,36,22,0.95)" : "rgba(90,52,24,0.22)";
+  ctx.lineWidth = hc ? 2 : 1.2;
   ctx.stroke();
 }
 
@@ -1878,8 +3012,61 @@ function hillLayer(baseY, amp, freq, phase, color, factor, scrollPx) {
   ctx.fill();
 }
 
+const skyCache = new Map();
+function sunPlacement() {
+  const moon = false;
+  const sunR = 42 * clamp(W / 900, 0.62, 1.15) * (layout.short ? 0.82 : 1);
+  const sunX = W * 0.8;
+  const sunY = Math.max(layout.hudBottom + sunR * 0.9 + 16, Math.min(H * 0.28, layout.ropeY - 150));
+  return { moon, sunR, sunX, sunY };
+}
+function getSkyLayer(themeKey) {
+  const key = `${themeKey}|${W}|${H}|${DPR}`;
+  if (skyCache.has(key)) return skyCache.get(key);
+  const th = STAGE_THEMES[themeKey] || STAGE_THEMES.village;
+  const L = layout;
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(W * DPR));
+  c.height = Math.max(1, Math.round(H * DPR));
+  const cc = c.getContext("2d");
+  cc.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const grad = cc.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, th.skyTop);
+  grad.addColorStop(0.56, th.skyMid);
+  grad.addColorStop(1, th.skyLow);
+  cc.fillStyle = grad;
+  cc.fillRect(0, 0, W, H);
+  const moon = themeKey === "fullmoon";
+  const sunR = (moon ? 56 : 42) * clamp(W / 900, 0.62, 1.15) * (L.short ? 0.82 : 1);
+  const sunX = W * 0.8;
+  const sunY = Math.max(L.hudBottom + sunR * 0.9 + 16, Math.min(H * 0.28, L.ropeY - 150));
+  const gl = cc.createRadialGradient(sunX, sunY, sunR * 0.4, sunX, sunY, sunR * 2.7);
+  gl.addColorStop(0, th.sunGlow);
+  gl.addColorStop(1, "rgba(255,255,255,0)");
+  cc.fillStyle = gl;
+  cc.beginPath();
+  cc.arc(sunX, sunY, sunR * 2.7, 0, PI2);
+  cc.fill();
+  cc.fillStyle = th.sun;
+  cc.beginPath();
+  cc.arc(sunX, sunY, sunR, 0, PI2);
+  cc.fill();
+  if (moon) {
+    cc.fillStyle = "rgba(190,165,120,0.34)";
+    for (const [dx, dy, rr] of [[-0.28, -0.2, 0.2], [0.24, 0.1, 0.15], [-0.05, 0.34, 0.12], [0.32, -0.34, 0.1]]) {
+      cc.beginPath();
+      cc.arc(sunX + dx * sunR, sunY + dy * sunR, rr * sunR, 0, PI2);
+      cc.fill();
+    }
+  }
+  skyCache.set(key, c);
+  if (skyCache.size > 10) skyCache.delete(skyCache.keys().next().value);
+  return c;
+}
+
 function drawBackdrop(themeKey, scrollDist, time, r, wind) {
   const th = STAGE_THEMES[themeKey] || STAGE_THEMES.village;
+  const style = th.style || themeKey;
   const L = layout;
   const calm = calmFx();
   const dist = scrollDist || 0;
@@ -1888,38 +3075,12 @@ function drawBackdrop(themeKey, scrollDist, time, r, wind) {
   const horizonY = L.horizonY;
   const windAmt = wind || 0;
 
-  // 1) 하늘
-  const grad = ctx.createLinearGradient(0, 0, 0, H);
-  grad.addColorStop(0, th.skyTop);
-  grad.addColorStop(0.56, th.skyMid);
-  grad.addColorStop(1, th.skyLow);
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, W, H);
-
-  // 2) 해 / 보름달
+  // 1) 하늘 · 해·달 (테마별 오프스크린 캐시)
+  ctx.drawImage(getSkyLayer(themeKey), 0, 0, W, H);
+  const sp = sunPlacement();
   const moon = themeKey === "fullmoon";
-  const sunR = (moon ? 56 : 42) * clamp(W / 900, 0.62, 1.15) * (L.short ? 0.82 : 1);
-  const sunX = W * 0.8;
-  const sunY = Math.max(L.hudBottom + sunR * 0.9 + 16, Math.min(H * 0.28, viewRopeBase() - 150));
-  const gl = ctx.createRadialGradient(sunX, sunY, sunR * 0.4, sunX, sunY, sunR * 2.7);
-  gl.addColorStop(0, th.sunGlow);
-  gl.addColorStop(1, "rgba(255,255,255,0)");
-  ctx.fillStyle = gl;
-  ctx.beginPath();
-  ctx.arc(sunX, sunY, sunR * 2.7, 0, PI2);
-  ctx.fill();
-  ctx.fillStyle = th.sun;
-  ctx.beginPath();
-  ctx.arc(sunX, sunY, sunR, 0, PI2);
-  ctx.fill();
-  if (moon) {
-    ctx.fillStyle = "rgba(190,165,120,0.34)";
-    for (const [dx, dy, rr] of [[-0.28, -0.2, 0.2], [0.24, 0.1, 0.15], [-0.05, 0.34, 0.12], [0.32, -0.34, 0.1]]) {
-      ctx.beginPath();
-      ctx.arc(sunX + dx * sunR, sunY + dy * sunR, rr * sunR, 0, PI2);
-      ctx.fill();
-    }
-  }
+  const sunX = moon ? W * 0.8 : sp.sunX;
+  const sunY = moon ? Math.max(L.hudBottom + 56 * 0.9 + 16, Math.min(H * 0.28, L.ropeY - 150)) : sp.sunY;
 
   // 3) 별 · 불꽃 (보름달 축제)
   if (themeKey === "fullmoon") {
@@ -1956,21 +3117,23 @@ function drawBackdrop(themeKey, scrollDist, time, r, wind) {
   }
 
   // 4) 구름
-  for (let i = 0; i < 5; i++) {
-    const x = mod(i * 263 + time * (calm ? 1.2 : 4 + i * 1.4) - scrollPx * 0.02, W + 260) - 130;
+  const cloudN = perf.low ? 3 : 5;
+  for (let i = 0; i < cloudN; i++) {
+    const x = mod(i * 263 + (calm ? 0 : time * (4 + i * 1.4)) - (calm ? 0 : scrollPx * 0.02), W + 260) - 130;
     const y = L.hudBottom + 30 + (i % 3) * 36;
     drawCloud(x, y, 0.62 + (i % 3) * 0.2, 0.55 - (i % 2) * 0.13);
   }
 
   // 5) 연날리기
-  if (themeKey === "village" || themeKey === "market" || themeKey === "zelkova") {
-    const kx = W * 0.6 + Math.sin(time * 0.5) * 12;
-    const ky = L.hudBottom + 104 + Math.sin(time * 0.8) * 8;
-    if (ky < viewRopeBase() - 80) drawKite(kx, ky, 0.78, th.accent, 0.1, time, groundY);
-    if (themeKey !== "village") {
-      const kx2 = W * 0.9 + Math.sin(time * 0.4 + 1) * 10;
-      const ky2 = L.hudBottom + 66 + Math.sin(time * 0.7 + 2) * 7;
-      drawKite(kx2, ky2, 0.62, th.lantern[2], -0.08, time + 1, groundY);
+  if (style === "village" || style === "market" || style === "zelkova" || style === "dano" || style === "snow") {
+    const kt = calm ? 0 : time;
+    const kx = W * 0.6 + Math.sin(kt * 0.5) * 12;
+    const ky = L.hudBottom + 104 + Math.sin(kt * 0.8) * 8;
+    if (ky < viewRopeBase() - 80) drawKite(kx, ky, 0.78, th.accent, 0.1, kt, groundY);
+    if (style !== "village" && style !== "snow" && !perf.low) {
+      const kx2 = W * 0.9 + Math.sin(kt * 0.4 + 1) * 10;
+      const ky2 = L.hudBottom + 66 + Math.sin(kt * 0.7 + 2) * 7;
+      drawKite(kx2, ky2, 0.62, th.lantern[2], -0.08, kt + 1, groundY);
     }
   }
 
@@ -1979,7 +3142,7 @@ function drawBackdrop(themeKey, scrollDist, time, r, wind) {
   hillLayer(horizonY - 4, L.short ? 12 : 24, 0.0075, 2.1, th.midHill, 0.09, scrollPx);
 
   // 7) 강 테마: 먼 기슭 · 물
-  const river = themeKey === "river";
+  const river = style === "river";
   if (river) {
     ctx.fillStyle = th.nearHill;
     ctx.beginPath();
@@ -2011,12 +3174,12 @@ function drawBackdrop(themeKey, scrollDist, time, r, wind) {
     else if (!river) {
       drawHanok(hx, houseBaseY, s, th, k);
       if (k % 3 === 0) drawPine(hx + (h > 0.5 ? -74 : 78), houseBaseY, (L.short ? 0.6 : 0.78) * (0.85 + h * 0.2), shade(th.nearHill, -24));
-      if (themeKey === "market" && k % 2 === 1) drawStall(hx + 132, groundY + 4, (L.short ? 0.62 : 0.82), th, k);
+      if (style === "market" && k % 2 === 1 && !perf.low) drawStall(hx + 132, groundY + 4, (L.short ? 0.62 : 0.82), th, k);
     }
   }
 
   // 9) 테마별 장식
-  if (themeKey === "zelkova") {
+  if (style === "zelkova" || style === "dano") {
     const treeSpacing = 570;
     const treeOff = scrollPx * 0.2;
     const tStart = Math.floor(treeOff / treeSpacing) - 1;
@@ -2071,6 +3234,7 @@ function drawBackdrop(themeKey, scrollDist, time, r, wind) {
   const skin = ["#f4c9a2", "#efbe92", "#f8d3b0", "#e7b489"];
   const hype = r && r.endReason === "clear" ? 1 : 0;
   for (let k = cStart; k * crowdSpacing - crowdOff < W + 80; k++) {
+    if (perf.low && mod(k, 2) !== 0) continue;
     const cx = k * crowdSpacing - crowdOff + 34;
     const ci = mod(k * 5 + (k < 0 ? 3 : 0), th.crowd.length);
     drawSpectator(cx, crowdBase + (k % 2 === 0 ? 0 : 3), crowdS * (0.88 + (mod(k * 13, 5) / 5) * 0.24), th.crowd[ci], skin[mod(k, skin.length)], k, time, hype);
@@ -2080,17 +3244,43 @@ function drawBackdrop(themeKey, scrollDist, time, r, wind) {
   const garlandY = clamp(viewRopeBase() - (L.short ? 138 : 162), L.hudBottom + 34, H);
   drawGarland(time, scrollPx, th, garlandY, windAmt);
 
-  // 13) 떠다니는 불티/꽃잎
+  // 13) 떠다니는 불티/꽃잎/눈송이
   if (!calm) {
-    ctx.fillStyle = themeKey === "fullmoon" ? "rgba(255,214,130,0.5)" : "rgba(255,244,214,0.5)";
-    for (let i = 0; i < 12; i++) {
-      const px = mod(i * 173 + time * (8 + (i % 4) * 3) - scrollPx * 0.2, W + 40) - 20;
-      const py = L.hudBottom + 60 + mod(i * 97 + time * (4 + (i % 3) * 2), Math.max(60, H - L.hudBottom - L.ctrlH - 110));
-      const a = 0.18 + 0.28 * (0.5 + 0.5 * Math.sin(time * 1.8 + i * 1.7));
-      ctx.fillStyle = themeKey === "fullmoon" ? `rgba(255,214,130,${a.toFixed(3)})` : `rgba(255,244,214,${a.toFixed(3)})`;
-      ctx.beginPath();
-      ctx.arc(px, py, 1.6 + (i % 3) * 0.7, 0, PI2);
-      ctx.fill();
+    if (style === "snow") {
+      const num = perf.low ? 28 : 56;
+      ctx.fillStyle = "#ffffff";
+      for (let i = 0; i < num; i++) {
+        const px = mod(i * 151 + time * (14 + (i % 5) * 4) - scrollPx * 0.18, W + 50) - 25;
+        const py = mod(i * 97 + time * (22 + (i % 4) * 7), H + 20) - 10;
+        const a = 0.5 + 0.35 * Math.sin(time * 2 + i);
+        ctx.globalAlpha = a;
+        ctx.beginPath();
+        ctx.arc(px, py, 1.4 + (i % 3) * 0.9, 0, PI2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    } else if (style === "dano") {
+      const num = perf.low ? 12 : 24;
+      for (let i = 0; i < num; i++) {
+        const px = mod(i * 193 + time * (10 + (i % 4) * 4) - scrollPx * 0.22, W + 50) - 25;
+        const py = mod(i * 89 + time * (12 + (i % 3) * 5), H + 20) - 10;
+        const a = 0.45 + 0.35 * Math.sin(time * 1.7 + i);
+        ctx.fillStyle = hexA(th.petal || "#ffb3d9", a);
+        ctx.beginPath();
+        ctx.ellipse(px, py, 3.2 + (i % 2), 1.8, time + i, 0, PI2);
+        ctx.fill();
+      }
+    } else {
+      const num = perf.low ? 6 : 12;
+      for (let i = 0; i < num; i++) {
+        const px = mod(i * 173 + time * (8 + (i % 4) * 3) - scrollPx * 0.2, W + 40) - 20;
+        const py = L.hudBottom + 60 + mod(i * 97 + time * (4 + (i % 3) * 2), Math.max(60, H - L.hudBottom - L.ctrlH - 110));
+        const a = 0.18 + 0.28 * (0.5 + 0.5 * Math.sin(time * 1.8 + i * 1.7));
+        ctx.fillStyle = themeKey === "fullmoon" ? `rgba(255,214,130,${a.toFixed(3)})` : `rgba(255,244,214,${a.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(px, py, 1.6 + (i % 3) * 0.7, 0, PI2);
+        ctx.fill();
+      }
     }
   }
 }
@@ -2378,10 +3568,10 @@ function drawItems(r, time, wind) {
     }
   }
 }
-function drawBalanceFan(x, y, dir, color, time) {
+function drawBalanceFan(x, y, dir, color, time, pattern = "plain", accent = "#ffd166") {
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(dir > 0 ? -0.1 : Math.PI + 0.1);
+  ctx.rotate((dir > 0 ? -0.1 : Math.PI + 0.1) + Math.sin(time * 2.2 + dir) * 0.025);
   ctx.beginPath();
   ctx.moveTo(0, 0);
   ctx.arc(0, 0, 21, -0.72, 0.72);
@@ -2399,22 +3589,86 @@ function drawBalanceFan(x, y, dir, color, time) {
     ctx.lineTo(Math.cos(a) * 19, Math.sin(a) * 19);
     ctx.stroke();
   }
-  ctx.fillStyle = "#ffd166";
+  // 부채 무늬(스킨)
+  ctx.save();
+  ctx.globalAlpha = 0.82;
+  ctx.strokeStyle = accent;
+  ctx.fillStyle = accent;
+  ctx.lineWidth = 1.5;
+  if (pattern === "stripes") {
+    for (const rr of [10, 14.5, 18]) {
+      ctx.beginPath();
+      ctx.arc(0, 0, rr, -0.58, 0.58);
+      ctx.stroke();
+    }
+  } else if (pattern === "dancheong") {
+    for (const [rr, cc] of [[7, accent], [11.5, "#fff3dc"], [16, accent]]) {
+      ctx.fillStyle = cc;
+      ctx.beginPath();
+      ctx.arc(Math.cos(0) * rr, Math.sin(0) * rr, 2.1, 0, PI2);
+      ctx.fill();
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, 15, -0.5, 0.5);
+    ctx.stroke();
+  } else if (pattern === "moon") {
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.arc(13, 0, 4.2, 0, PI2);
+    ctx.fill();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(14.7, -1, 3.4, 0, PI2);
+    ctx.fill();
+  } else if (pattern === "feather") {
+    for (const a of [-0.36, 0, 0.36]) {
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 8, Math.sin(a) * 8);
+      ctx.quadraticCurveTo(Math.cos(a) * 13, Math.sin(a) * 13 - 3, Math.cos(a) * 18, Math.sin(a) * 18);
+      ctx.stroke();
+    }
+  } else if (pattern === "ribbon") {
+    for (const a of [-0.32, 0.32]) {
+      ctx.beginPath();
+      ctx.moveTo(7, Math.sin(a) * 7);
+      ctx.quadraticCurveTo(12, Math.sin(a) * 18, 18, Math.sin(a) * 16);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#fff8e1";
+    ctx.beginPath();
+    ctx.arc(6, 0, 2.2, 0, PI2);
+    ctx.fill();
+  } else if (pattern === "stars") {
+    for (const [rr, a] of [[10, 0], [15, -0.35], [15, 0.35]]) {
+      const px = Math.cos(a) * rr;
+      const py = Math.sin(a) * rr;
+      ctx.beginPath();
+      ctx.arc(px, py, 1.9, 0, PI2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+  ctx.fillStyle = accent;
   ctx.beginPath();
   ctx.arc(0, 0, 3.6, 0, PI2);
   ctx.fill();
+  ctx.strokeStyle = "rgba(90,45,16,0.45)";
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
   ctx.restore();
 }
 
-function drawWalker(r, time) {
-  const L = layout;
+function drawWalker(r, time, opts = {}) {
   const s = viewWalkerH() / 112;
-  const fx = viewAnchor();
-  const wind = clamp(r.windNow || 0, -1.2, 1.2);
-  const fy = ropeYAt(fx, r.distance, time, wind) - 1;
+  const wx = opts.screenX !== undefined ? opts.screenX : viewAnchor();
+  const baseAlpha = opts.alpha !== undefined ? opts.alpha : 1;
+  const wind = clamp((opts.wind !== undefined ? opts.wind : r.windNow) || 0, -1.2, 1.2);
+  const ropeDist = opts.ropeDist !== undefined ? opts.ropeDist : r.distance;
+  const fy = ropeYAt(wx, ropeDist, time, wind) - 1;
   const falling = r.status === "falling";
   const running = r.status === "running";
   const cheering = r.endReason === "clear";
+  const skin = currentSkin();
   let lean = clamp(r.x, -1.15, 1.15) * 0.43;
   let drop = 0;
   let alpha = 1;
@@ -2428,19 +3682,21 @@ function drawWalker(r, time) {
   const walk = running ? Math.sin(r.distance * 2.25) : 0;
   const hop = cheering ? Math.abs(Math.sin(time * 6.5)) * 9 * s : 0;
   const calm = calmFx();
+  const danger = running && Math.abs(r.x) > PHYS.WARN;
+  const blink = running && !opts.ghost && Math.sin(time * 1.6 + 1.3) > 0.985;
 
   // 줄 위 그림자
   ctx.save();
-  ctx.globalAlpha = 0.22 * alpha;
+  ctx.globalAlpha = 0.22 * alpha * baseAlpha;
   ctx.fillStyle = "#1d1108";
   ctx.beginPath();
-  ctx.ellipse(fx, fy + 3, 24 * s, 4 * s, 0, 0, PI2);
+  ctx.ellipse(wx, fy + 3, 24 * s, 4 * s, 0, 0, PI2);
   ctx.fill();
   ctx.restore();
 
   ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.translate(fx, fy + drop * 0.4 - hop);
+  ctx.globalAlpha = alpha * baseAlpha;
+  ctx.translate(wx, fy + drop * 0.4 - hop);
   ctx.rotate(lean);
   ctx.translate(0, -bounce);
   ctx.scale(s, s);
@@ -2448,26 +3704,30 @@ function drawWalker(r, time) {
   const swing = calm ? Math.sin(time * 3) * 3 : Math.sin(time * 5) * 5;
   // 한삼(소매) 자락 · 허리띠 꼬리
   ctx.lineCap = "round";
-  ctx.strokeStyle = "#f26b4e";
+  ctx.strokeStyle = skin.sash;
   ctx.lineWidth = 5;
   ctx.beginPath();
   ctx.moveTo(-9, -53);
   ctx.bezierCurveTo(-22, -52, -30 + wind * 16, -44 + swing * 0.5, -38 + wind * 20, -34 + swing);
   ctx.stroke();
-  ctx.strokeStyle = "#2f9d8b";
+  ctx.strokeStyle = skin.right;
   ctx.lineWidth = 4.2;
   ctx.beginPath();
   ctx.moveTo(-7, -51);
   ctx.bezierCurveTo(-20, -44, -27 + wind * 15, -34 + swing * 0.4, -34 + wind * 18, -24 + swing);
   ctx.stroke();
 
-  // 다리
+  // 다리 — 무릎 관절이 함께 굽는 두 마디
+  const kneeL = walk * 5;
   ctx.strokeStyle = "#2f3862";
   ctx.lineWidth = 11;
+  ctx.lineJoin = "round";
   ctx.beginPath();
   ctx.moveTo(-6, -44);
+  ctx.lineTo(-7 + kneeL * 0.55, -25);
   ctx.lineTo(-8 + walk * 6, -5);
   ctx.moveTo(6, -44);
+  ctx.lineTo(7 - kneeL * 0.55, -25);
   ctx.lineTo(8 - walk * 6, -5);
   ctx.stroke();
   // 바지(넓은 자락)
@@ -2482,8 +3742,13 @@ function drawWalker(r, time) {
   ctx.quadraticCurveTo(-4, -8, -16, -15);
   ctx.closePath();
   ctx.fill();
+  // 무릎 하이라이트
+  ctx.fillStyle = "rgba(255,255,255,0.16)";
+  ctx.beginPath();
+  ctx.arc(-7 + kneeL * 0.55, -25, 3.8, 0, PI2);
+  ctx.arc(7 - kneeL * 0.55, -25, 3.8, 0, PI2);
+  ctx.fill();
   // 신발
-  ctx.fillStyle = "#231a2b";
   fillRR(-17 + walk * 6, -7, 17, 7.5, 3.6, "#231a2b");
   fillRR(1 - walk * 6, -7, 17, 7.5, 3.6, "#231a2b");
 
@@ -2509,8 +3774,8 @@ function drawWalker(r, time) {
   ctx.lineTo(7, -86);
   ctx.stroke();
   // 허리띠
-  fillRR(-15.5, -56, 31, 7.5, 3.6, "#f26b4e");
-  ctx.strokeStyle = "#ffd166";
+  fillRR(-15.5, -56, 31, 7.5, 3.6, skin.sash);
+  ctx.strokeStyle = skin.accent;
   ctx.lineWidth = 2.2;
   ctx.beginPath();
   ctx.moveTo(-14, -52);
@@ -2522,15 +3787,15 @@ function drawWalker(r, time) {
   const poleRot = falling ? r.fallSide * 0.3 : Math.sin(time * 2.4 + r.distance * 0.3) * 0.045 + clamp(r.v || 0, -1, 1) * 0.035;
   ctx.save();
   ctx.translate(0, armY);
-  // 소매
+  // 소매(팔꿈치가 살짝 굽음)
   ctx.strokeStyle = "#fff7e7";
   ctx.lineWidth = 11;
   ctx.lineCap = "round";
   ctx.beginPath();
   ctx.moveTo(-11, 0);
-  ctx.lineTo(-33, 0);
+  ctx.quadraticCurveTo(-22, -3, -33, 0);
   ctx.moveTo(11, 0);
-  ctx.lineTo(33, 0);
+  ctx.quadraticCurveTo(22, 3, 33, 0);
   ctx.stroke();
   ctx.rotate(poleRot);
   // 장대
@@ -2554,18 +3819,18 @@ function drawWalker(r, time) {
     ctx.arc(hx2, 0, 5.2, 0, PI2);
     ctx.fill();
   }
-  // 양끝 부채
-  drawBalanceFan(-78, 0, -1, "#ff8a5c", time);
-  drawBalanceFan(78, 0, 1, "#3bb3a1", time);
+  // 양끝 부채 (스킨 색·무늬)
+  drawBalanceFan(-78, 0, -1, skin.left, time, skin.pattern, skin.accent);
+  drawBalanceFan(78, 0, 1, skin.right, time, skin.pattern, skin.accent);
   // 부채 끝 술
   ctx.lineWidth = 2.4;
   for (const dir of [-1, 1]) {
-    ctx.strokeStyle = dir < 0 ? "#ff8a5c" : "#3bb3a1";
+    ctx.strokeStyle = dir < 0 ? skin.left : skin.right;
     ctx.beginPath();
     ctx.moveTo(dir * 82, 3);
     ctx.quadraticCurveTo(dir * 88 + wind * 8, 16, dir * 80 + wind * 14 + Math.sin(time * 5 + dir) * 2, 27);
     ctx.stroke();
-    ctx.fillStyle = "#ffd166";
+    ctx.fillStyle = skin.accent;
     ctx.beginPath();
     ctx.arc(dir * 80 + wind * 14, 29, 2.6, 0, PI2);
     ctx.fill();
@@ -2589,7 +3854,7 @@ function drawWalker(r, time) {
   ctx.arc(-6.4, -97.4, 2.6, 0, PI2);
   ctx.arc(6.4, -97.4, 2.6, 0, PI2);
   ctx.fill();
-  // 눈 · 입
+  // 눈 · 입 (위험·깜빡임·완주 표정)
   ctx.strokeStyle = "#2a1c2c";
   ctx.fillStyle = "#2a1c2c";
   ctx.lineWidth = 2;
@@ -2608,14 +3873,45 @@ function drawWalker(r, time) {
     ctx.beginPath();
     ctx.arc(0, -95, 2.4, 0, PI2);
     ctx.fill();
+  } else if (blink) {
+    ctx.beginPath();
+    ctx.moveTo(-6, -100.8);
+    ctx.lineTo(-2.8, -100.8);
+    ctx.moveTo(2.8, -100.8);
+    ctx.lineTo(6, -100.8);
+    ctx.stroke();
+    if (danger) {
+      ctx.beginPath();
+      ctx.moveTo(-2.6, -95.4);
+      ctx.quadraticCurveTo(0, -96.8, 2.6, -95.4);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, -97.2, 3.2, 0.15, Math.PI - 0.15);
+      ctx.stroke();
+    }
   } else {
+    const eyeR = danger ? 1.9 : 1.5;
     ctx.beginPath();
-    ctx.arc(-4.4, -100.8, 1.5, 0, PI2);
-    ctx.arc(4.4, -100.8, 1.5, 0, PI2);
+    ctx.arc(-4.4, -100.8, eyeR, 0, PI2);
+    ctx.arc(4.4, -100.8, eyeR, 0, PI2);
     ctx.fill();
+    if (danger) {
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.moveTo(-8.2, -104.6);
+      ctx.lineTo(-2.6, -103.2);
+      ctx.moveTo(8.2, -104.6);
+      ctx.lineTo(2.6, -103.2);
+      ctx.stroke();
+    }
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    if (cheering) ctx.arc(0, -96.6, 3.8, 0, Math.PI);
-    else ctx.arc(0, -97.2, 3.2, 0.15, Math.PI - 0.15);
+    if (cheering) ctx.arc(0, -96.6, 3.9, 0, Math.PI);
+    else if (danger) {
+      ctx.moveTo(-2.8, -95.4);
+      ctx.quadraticCurveTo(0, -97, 2.8, -95.4);
+    } else ctx.arc(0, -97.2, 3.2, 0.15, Math.PI - 0.15);
     ctx.stroke();
   }
   // 갓
@@ -2624,17 +3920,17 @@ function drawWalker(r, time) {
   ctx.ellipse(0, -108.5, 27, 6, 0, 0, PI2);
   ctx.fill();
   fillRR(-9.5, -122.5, 19, 16, 4.5, "#241a2b");
-  ctx.fillStyle = "#f26b4e";
+  ctx.fillStyle = skin.hatBand;
   ctx.fillRect(-9.5, -112.5, 19, 3.2);
   // 갓끈 · 상모 리본
-  ctx.strokeStyle = "#ffd166";
+  ctx.strokeStyle = skin.accent;
   ctx.lineWidth = 2.6;
   ctx.lineCap = "round";
   ctx.beginPath();
   ctx.moveTo(-9.5, -115);
   ctx.bezierCurveTo(-20, -115, -25 + wind * 14, -106 + swing * 0.5, -33 + wind * 20, -99 + swing);
   ctx.stroke();
-  ctx.fillStyle = "#f26b4e";
+  ctx.fillStyle = skin.sash;
   ctx.beginPath();
   ctx.arc(-33 + wind * 20, -99 + swing, 2.4, 0, PI2);
   ctx.fill();
@@ -2645,190 +3941,62 @@ function drawWalker(r, time) {
 // ---------------------------------------------------------------------------
 // 파티클 · 플로팅 텍스트 · 화면 효과
 // ---------------------------------------------------------------------------
-function addFloater(x, y, text, color) {
-  floaters.push({ x, y, text, color: color || "#7a4300", age: 0, life: 0.95 });
+function addFloaterScreen(x, y, text, color) {
+  fx.addFloater(x, y, text, color || "#7a4300");
+}
+function itemScreenPos(at, side, type) {
+  const L = layout;
+  const s = viewWalkerH() / 112;
+  const wx = viewAnchor() + (at - (run ? run.distance : 0)) * L.pxPerMeter + side * 20 * s;
+  const ry = ropeYAt(wx, run ? run.distance : 0, T, run ? run.windNow || 0 : 0);
+  return { x: wx, y: ry + (type === "fan" ? 41 : 47) * s, ropeY: ry, s };
 }
 function spawnItemBurst(kind, at, side) {
   if (!run) return;
-  const L = layout;
-  const wx = L.anchorX + (at - run.distance) * L.pxPerMeter + side * 20 * (L.walkerH / 112);
-  const ry = ropeYAt(wx, run.distance, T, run.windNow || 0);
-  const wy = ry + 46 * (L.walkerH / 112);
-  const calm = calmFx();
-  const count = calm ? 4 : kind === "pouch" ? 13 : 10;
+  const p = itemScreenPos(at, side, kind);
   const colors = kind === "pouch" ? ["#ffd166", "#ff9a6b", "#fff3c9", "#f26b4e"] : ["#7fe3d0", "#ffd166", "#fff3c9", "#3bb3a1"];
-  for (let i = 0; i < count; i++) {
-    const a = Math.random() * PI2;
-    const sp = rnd(40, 130);
-    particles.push({
-      x: wx,
-      y: wy,
-      vx: Math.cos(a) * sp,
-      vy: Math.sin(a) * sp - 40,
-      grav: 150,
-      drag: 1.8,
-      age: 0,
-      life: rnd(0.35, 0.65),
-      size: rnd(2.2, 4.4),
-      color: colors[i % colors.length],
-      shape: i % 3 === 0 ? "star" : "dot",
-      rot: Math.random() * PI2,
-      vr: rnd(-4, 4),
-    });
-  }
-  addFloater(wx, wy - 26, kind === "pouch" ? "+250" : "+부채", kind === "pouch" ? "#b45309" : "#0f6b5a");
+  const count = perf.low ? 4 : kind === "pouch" ? 13 : 10;
+  if (fxParticlesOn() && count > 0) fx.sparkle(p.x, p.y, colors, count);
+  fx.addFloater(p.x, p.y - 26, kind === "pouch" ? "+250" : "+부채", kind === "pouch" ? "#b45309" : "#0f6b5a");
 }
 function addFloaterAtItem(at, side, text, color) {
   if (!run) {
-    addFloater(W / 2, H / 2, text, color);
+    fx.addFloater(W / 2, H / 2, text, color);
     return;
   }
-  const L = layout;
-  const wx = L.anchorX + (at - run.distance) * L.pxPerMeter + side * 20 * (L.walkerH / 112);
-  const ry = ropeYAt(wx, run.distance, T, run.windNow || 0);
-  addFloater(wx, ry + 4, text, color);
+  const p = itemScreenPos(at, side, "pouch");
+  fx.addFloater(p.x, p.ropeY + 4, text, color);
 }
 function spawnFanBurst() {
   if (!run) return;
-  const L = layout;
-  const wx = L.anchorX;
-  const wy = ropeYAt(wx, run.distance, T, run.windNow || 0) - L.walkerH * 0.5;
-  const calm = calmFx();
-  const count = calm ? 4 : 16;
-  for (let i = 0; i < count; i++) {
-    const a = rnd(-1.9, -1.1) + (i % 2 ? 0 : Math.PI);
-    const sp = rnd(100, 230);
-    particles.push({
-      x: wx + rnd(-12, 12),
-      y: wy + rnd(-16, 16),
-      vx: Math.cos(a) * sp,
-      vy: Math.sin(a) * sp * 0.5,
-      grav: 0,
-      drag: 2.6,
-      age: 0,
-      life: rnd(0.25, 0.45),
-      size: rnd(2.5, 5),
-      color: i % 2 ? "#fff3c9" : "#ffd166",
-      shape: "dot",
-      rot: 0,
-      vr: 0,
-    });
-  }
+  if (!fxParticlesOn()) return;
+  const wx = viewAnchor();
+  const wy = ropeYAt(wx, run.distance, T, run.windNow || 0) - viewWalkerH() * 0.5;
+  fx.fanBurst(wx, wy, perf.low ? 6 : 14);
 }
 function spawnFallBurst(side) {
   if (!run) return;
-  const L = layout;
-  const wx = L.anchorX;
+  if (!fxParticlesOn()) return;
+  const wx = viewAnchor();
   const ry = ropeYAt(wx, run.distance, T, run.windNow || 0);
-  const calm = calmFx();
-  const count = calm ? 3 : 10;
-  for (let i = 0; i < count; i++) {
-    particles.push({
-      x: wx + rnd(-16, 16),
-      y: ry + rnd(-6, 8),
-      vx: rnd(-90, 90) + side * 20,
-      vy: rnd(-80, -10),
-      grav: 360,
-      drag: 1.2,
-      age: 0,
-      life: rnd(0.4, 0.7),
-      size: rnd(2, 4.5),
-      color: i % 2 ? "#e8d2ad" : "#c7a97c",
-      shape: "dot",
-      rot: 0,
-      vr: 0,
-    });
-  }
+  fx.dust(wx, ry, side, perf.low ? 4 : 10);
 }
 function spawnConfetti() {
-  const calm = calmFx();
-  const n = calm ? 14 : 64;
+  if (!fxParticlesOn()) return;
   const colors = ["#ffd166", "#ff8a5c", "#3bb3a1", "#f26b4e", "#fff3c9", "#8a7be0", "#ffb3cf"];
-  for (let i = 0; i < n; i++) {
-    particles.push({
-      x: rnd(0, W),
-      y: rnd(-H * 0.4, -6),
-      vx: rnd(-40, 40),
-      vy: rnd(60, 170),
-      grav: 110,
-      drag: 0.5,
-      age: 0,
-      life: rnd(1.4, 2.5),
-      size: rnd(3.5, 7),
-      color: colors[i % colors.length],
-      shape: "confetti",
-      rot: Math.random() * PI2,
-      vr: rnd(-7, 7),
-    });
-  }
+  fx.confetti(W, H, colors, perf.low ? 24 : 64);
 }
 function updateFx(dt) {
-  if (shake > 0) shake = Math.max(0, shake - dt * 2.6);
-  for (const p of particles) {
-    p.age += dt;
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-    p.vy += (p.grav || 0) * dt;
-    const f = Math.max(0, 1 - (p.drag || 1.2) * dt);
-    p.vx *= f;
-    p.vy *= f;
-    p.rot += (p.vr || 0) * dt;
-  }
-  particles = particles.filter((p) => p.age < p.life);
-  for (const f of floaters) {
-    f.age += dt;
-    f.y -= dt * 28;
-  }
-  floaters = floaters.filter((f) => f.age < f.life);
+  fx.update(dt, calmFx());
   if (coach && T > coach.until) coach = null;
 }
 function drawFx() {
-  for (const p of particles) {
-    const a = clamp(1 - p.age / p.life, 0, 1);
-    ctx.save();
-    ctx.globalAlpha = a;
-    ctx.fillStyle = p.color;
-    ctx.translate(p.x, p.y);
-    ctx.rotate(p.rot || 0);
-    if (p.shape === "confetti") {
-      fillRR(-p.size, -p.size * 0.45, p.size * 2, p.size * 0.9, 1.2, p.color);
-    } else if (p.shape === "star") {
-      ctx.beginPath();
-      for (let i = 0; i < 8; i++) {
-        const ang = (i / 8) * PI2;
-        const rr = i % 2 === 0 ? p.size * 1.9 : p.size * 0.7;
-        if (i === 0) ctx.moveTo(Math.cos(ang) * rr, Math.sin(ang) * rr);
-        else ctx.lineTo(Math.cos(ang) * rr, Math.sin(ang) * rr);
-      }
-      ctx.closePath();
-      ctx.fill();
-    } else {
-      ctx.beginPath();
-      ctx.arc(0, 0, p.size, 0, PI2);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-  for (const f of floaters) {
-    const a = clamp(1 - f.age / f.life, 0, 1);
-    ctx.save();
-    ctx.globalAlpha = a;
-    ctx.font = `900 16px ${FONT}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = "rgba(255,248,236,0.92)";
-    ctx.strokeText(f.text, f.x, f.y);
-    ctx.fillStyle = f.color;
-    ctx.fillText(f.text, f.x, f.y);
-    ctx.restore();
-  }
+  fx.draw(ctx, FONT);
   // 부채질 파동 링
-  if (run && fxFanAt > -5) {
-    const since = run.time - fxFanAt;
+  if (run && fx.state.fanAt > -5) {
+    const since = run.time - fx.state.fanAt;
     if (since >= 0 && since < 0.34) {
       const q = since / 0.34;
-      const L = layout;
       const fx2 = viewAnchor();
       const fy2 = ropeYAt(fx2, run.distance, T, run.windNow || 0);
       ctx.save();
@@ -2843,9 +4011,6 @@ function drawFx() {
   }
 }
 
-// ---------------------------------------------------------------------------
-// HUD · 코치 배너
-// ---------------------------------------------------------------------------
 function wrapLines(text, maxW, font) {
   ctx.font = font;
   const words = text.split(" ");
@@ -2865,29 +4030,30 @@ function wrapLines(text, maxW, font) {
 function drawCoachBanner(r) {
   if (!coach || T > coach.until) return;
   const L = layout;
-  const maxW = Math.min(W - 28, 560);
-  const lines = wrapLines(coach.text, maxW - 26, `800 ${L.short ? 11.5 : 12.5}px ${FONT}`);
-  const lh = L.short ? 16 : 18;
+  const maxW = Math.min(W - 28, 580);
+  const fs = 12.5;
+  const lines = wrapLines(coach.text, maxW - 26, `800 ${fs}px ${FONT}`);
+  const lh = 18;
   const bh = lines.length * lh + 13;
-  const bw = Math.min(maxW, Math.max(...lines.map((ln) => { ctx.font = `800 ${L.short ? 11.5 : 12.5}px ${FONT}`; return ctx.measureText(ln).width; })) + 30);
+  const bw = Math.min(maxW, Math.max(...lines.map((ln) => { ctx.font = `800 ${fs}px ${FONT}`; return ctx.measureText(ln).width; })) + 32);
   const bx = (W - bw) / 2;
   const by = L.meter.y + L.meter.h + 9;
   ctx.save();
   rrPath(bx, by, bw, bh, 12);
-  ctx.fillStyle = "rgba(38,24,46,0.86)";
+  ctx.fillStyle = save.settings.contrast === "high" ? "rgba(20,14,28,0.95)" : "rgba(38,24,46,0.88)";
   ctx.fill();
-  ctx.strokeStyle = "rgba(255,219,130,0.5)";
+  ctx.strokeStyle = "rgba(255,219,130,0.55)";
   ctx.lineWidth = 1.4;
   ctx.stroke();
   ctx.fillStyle = "#ffd978";
   ctx.beginPath();
-  ctx.arc(bx + 13, by + 11 + lh / 2 - 2, 3.4, 0, PI2);
+  ctx.arc(bx + 14, by + 11 + lh / 2 - 2, 3.6, 0, PI2);
   ctx.fill();
-  ctx.font = `800 ${L.short ? 11.5 : 12.5}px ${FONT}`;
+  ctx.font = `800 ${fs}px ${FONT}`;
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#fff5dd";
-  lines.forEach((ln, i) => ctx.fillText(ln, bx + 22, by + 11 + i * lh + lh / 2 - 2));
+  lines.forEach((ln, i) => ctx.fillText(ln, bx + 24, by + 11 + i * lh + lh / 2 - 2));
   ctx.restore();
 }
 
@@ -2895,16 +4061,22 @@ function drawHud(r) {
   const L = layout;
   const short = L.short;
   const phone = L.phone;
+  const hc = save.settings.contrast === "high";
   const strip = L.hudStrip;
   const score = scoreOf(r);
   const dist = Math.floor(r.distance);
+  const ink = hc ? "#2b1a10" : "#3b2416";
+  const softInk = hc ? "#3b2416" : "#5a4130";
 
   // ---- 상단 정보 패널 ----
   drawGlass(strip.x, strip.y, strip.w, strip.h, 16);
   let eyebrow = "";
   let name = "";
-  if (r.mode === "stage") {
-    eyebrow = `축제 공연 ${r.stageIndex + 1}/${STAGES.length}`;
+  if (r.tutorial) {
+    eyebrow = "체험 튜토리얼";
+    name = "균형 연습";
+  } else if (r.mode === "stage") {
+    eyebrow = `축제 ${r.stageIndex + 1}/${STAGES.length}${r.challenge ? " 도전" : ""}${r.assistUsed ? " · 도움" : ""}`;
     name = r.stage.name;
   } else if (r.mode === "endless") {
     eyebrow = "끝없는 줄";
@@ -2912,63 +4084,94 @@ function drawHud(r) {
   } else if (r.mode === "daily") {
     eyebrow = `오늘의 바람 · ${r.dateKey}`;
     name = r.dailyMod.name;
+  } else if (r.mode === "weekly") {
+    eyebrow = `주간 챌린지 · ${r.weekKey}`;
+    name = r.dailyMod.name;
+  } else if (r.mode === "coop") {
+    eyebrow = "한 줄 두 광대";
+    name = "1P 균형 · 2P 부채";
+  } else if (r.mode === "practice") {
+    eyebrow = "연습 줄";
+    name = "자유 연습";
   } else {
     eyebrow = `이어달리기 · 플레이어 ${(r.playerIdx || 0) + 1}`;
     name = "같은 바람";
   }
+  const compact = short || phone;
+  const pad = compact ? 9 : 12;
   const leftW = strip.w * 0.57;
-  const pad = 11;
   ctx.save();
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
-  // eyebrow pill
-  ctx.font = `800 ${short ? 9 : 9.8}px ${FONT}`;
-  const ew = ctx.measureText(eyebrow).width + 14;
-  const pillH = short ? 15 : 17;
-  fillRR(strip.x + pad, strip.y + (short ? 6 : 8), ew, pillH, 8.5, "#ffe5b0");
+  // eyebrow pill (최소 12px)
+  const pillH = short ? 18 : 19;
+  const pillY = strip.y + (short ? 5 : 7);
+  ctx.font = `900 ${short ? 12 : 12}px ${FONT}`;
+  let pillText = eyebrow;
+  let ew = ctx.measureText(pillText).width + 16;
+  const maxPill = leftW - 4;
+  if (ew > maxPill) {
+    while (pillText.length > 1 && ew > maxPill) {
+      pillText = pillText.slice(0, -1);
+      ew = ctx.measureText(pillText).width + 16;
+    }
+    ew = Math.min(maxPill, ew);
+  }
+  fillRR(strip.x + pad, pillY, ew, pillH, 9.5, hc ? "#ffe08a" : "#ffe5b0");
   ctx.fillStyle = "#7a4300";
-  ctx.fillText(eyebrow, strip.x + pad + 7, strip.y + (short ? 6 : 8) + pillH / 2 + 0.5);
+  ctx.fillText(pillText, strip.x + pad + 8, pillY + pillH / 2 + 0.5);
   // name
-  ctx.font = `900 ${short ? 13.5 : phone ? 15 : 17.5}px ${FONT}`;
-  ctx.fillStyle = "#3b2416";
-  const nameY = strip.y + (short ? 28 : strip.h * 0.65);
+  const nameFont = short ? 15 : phone ? 14.5 : 18;
+  ctx.font = `900 ${nameFont}px ${FONT}`;
+  ctx.fillStyle = ink;
+  const nameY = strip.y + (short ? strip.h * 0.7 : phone ? strip.h * 0.68 : strip.h * 0.65);
   ctx.fillText(name, strip.x + pad, nameY);
-  // hearts (line 2, left column right side)
-  const hs = short ? 6.4 : 7.6;
-  for (let i = 0; i < r.maxHearts; i++) {
-    const cx = strip.x + leftW - 8 - (r.maxHearts - 1 - i) * (hs * 2.15);
-    heartPath(cx, nameY - 1, hs);
-    ctx.fillStyle = i < r.hearts ? "#f26b4e" : "rgba(90,52,24,0.16)";
-    ctx.fill();
-    if (i < r.hearts) {
-      ctx.strokeStyle = "rgba(160,45,25,0.5)";
-      ctx.lineWidth = 1.1;
-      ctx.stroke();
+  // hearts / practice badge (line 2 left column right side)
+  const isPractice = r.mode === "practice" || r.tutorial;
+  if (isPractice) {
+    ctx.font = `800 12px ${FONT}`;
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#17705f";
+    ctx.fillText(r.tutorial ? "체험" : "무한 연습", strip.x + leftW - 4, nameY);
+    ctx.textAlign = "left";
+  } else {
+    const hs = short ? 6.0 : phone ? 6.0 : 7.8;
+    const gap = hs * 2.05;
+    for (let i = 0; i < r.maxHearts; i++) {
+      const cx = strip.x + leftW - 4 - (r.maxHearts - 1 - i) * gap;
+      heartPath(cx, nameY - 0.5, hs);
+      ctx.fillStyle = i < r.hearts ? "#f26b4e" : "rgba(90,52,24,0.2)";
+      ctx.fill();
+      if (i < r.hearts) {
+        ctx.strokeStyle = "rgba(150,40,22,0.6)";
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
     }
   }
   // score (right column)
   const rightX = strip.x + strip.w - pad;
   ctx.textAlign = "right";
-  const scoreY = strip.y + (short ? 18 : strip.h * 0.4);
-  ctx.font = `900 ${short ? 19 : phone ? 20 : 23}px ${FONT}`;
-  ctx.fillStyle = "#3b2416";
+  const scoreY = strip.y + (short ? 19 : phone ? 20.5 : strip.h * 0.39);
+  ctx.font = `900 ${short ? 20 : phone ? 20 : 23}px ${FONT}`;
+  ctx.fillStyle = ink;
   const scoreText = fmt(score);
   ctx.fillText(scoreText, rightX - 12, scoreY);
-  ctx.font = `800 ${short ? 9.5 : 10.5}px ${FONT}`;
-  ctx.fillStyle = "#745744";
+  ctx.font = `800 12px ${FONT}`;
+  ctx.fillStyle = softInk;
   ctx.fillText("점", rightX, scoreY + 1);
-  // sub line
-  ctx.font = `700 ${short ? 9.2 : 10.4}px ${FONT}`;
-  ctx.fillStyle = "#745744";
+  // sub line (최소 12px)
+  ctx.font = `800 12px ${FONT}`;
+  ctx.fillStyle = softInk;
   const subline = r.mode === "stage" ? `${dist}/${r.stage.length}m · ◆ ${r.pouchCount}` : `${dist}m · ◆ ${r.pouchCount}`;
-  ctx.fillText(subline, rightX, strip.y + (short ? 33 : strip.h * 0.72));
+  ctx.fillText(subline, rightX, strip.y + (short ? 35 : phone ? 38 : strip.h * 0.72));
   // progress bar (stage)
   if (r.mode === "stage") {
     const bx = strip.x + pad;
     const bw = strip.w - pad * 2;
     const by = strip.y + strip.h - (short ? 5 : 7);
     const bh = short ? 3 : 4;
-    fillRR(bx, by, bw, bh, bh / 2, "rgba(90,52,24,0.14)");
+    fillRR(bx, by, bw, bh, bh / 2, hc ? "rgba(59,36,22,0.3)" : "rgba(90,52,24,0.15)");
     const pr = clamp(r.distance / r.stage.length, 0, 1);
     if (pr > 0.005) {
       const pg = ctx.createLinearGradient(bx, 0, bx + bw, 0);
@@ -2979,20 +4182,21 @@ function drawHud(r) {
   }
   ctx.restore();
 
-  // ---- 균형 미터 ----
+  // ---- 균형 미터 (최소 12px) ----
   const m = L.meter;
   drawGlass(m.x, m.y, m.w, m.h, 14);
   ctx.save();
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
-  ctx.font = `800 ${short ? 9.5 : 10.5}px ${FONT}`;
-  ctx.fillStyle = "#9b8572";
-  ctx.fillText("균형", m.x + 11, m.y + (short ? 11 : 13));
+  const labelY = m.y + (short ? 10.5 : 13);
+  ctx.font = `800 12px ${FONT}`;
+  ctx.fillStyle = softInk;
+  ctx.fillText("균형", m.x + 11, labelY);
   let stateText;
   let stateCol;
   let pulse = 1;
   if (r.status === "falling") {
-    stateText = r.hearts > 0 ? "다시 줄 위로!" : "하트 소진";
+    stateText = r.noFail ? "다시 줄 위로!" : r.hearts > 0 ? "다시 줄 위로!" : "하트 소진";
     stateCol = "#c7442f";
   } else if (r.status === "ended") {
     stateText = r.endReason === "clear" ? "완주!" : "도전 종료";
@@ -3001,15 +4205,15 @@ function drawHud(r) {
     stateText = r.time < 1.0 ? "출발!" : "무풍 · 숨 고르기";
     stateCol = "#17705f";
   } else if (r.warn && !r.active) {
-    stateText = r.warn.dir > 0 ? "돌풍 예고  →" : "←  돌풍 예고";
+    stateText = r.warn.dir > 0 ? "돌풍 예고 →" : "← 돌풍 예고";
     stateCol = "#a85f00";
     pulse = 0.65 + 0.35 * Math.sin(T * 10);
   } else if (r.active) {
-    stateText = r.active.dir > 0 ? "돌풍!  →" : "←  돌풍!";
+    stateText = r.active.dir > 0 ? "돌풍! →" : "← 돌풍!";
     stateCol = "#c7442f";
     pulse = 0.7 + 0.3 * Math.sin(T * 14);
   } else if (Math.abs(r.x) > PHYS.WARN) {
-    stateText = r.x > 0 ? "오른쪽으로 쏠림!  ←" : "←  왼쪽으로 쏠림!";
+    stateText = r.x > 0 ? "오른쪽 쏠림! ←" : "위험! → 왼쪽";
     stateCol = "#c7442f";
     pulse = 0.7 + 0.3 * Math.sin(T * 12);
   } else {
@@ -3017,28 +4221,27 @@ function drawHud(r) {
     stateCol = "#17705f";
   }
   ctx.textAlign = "right";
-  ctx.font = `900 ${short ? 10.2 : 11.2}px ${FONT}`;
+  ctx.font = `900 12px ${FONT}`;
   ctx.globalAlpha = pulse;
-  ctx.fillStyle = stateCol;
-  ctx.fillText(stateText, m.x + m.w - 11, m.y + (short ? 11 : 13));
+  ctx.fillStyle = hc && stateCol === "#17705f" ? "#0c5a4b" : stateCol;
+  ctx.fillText(stateText, m.x + m.w - 11, labelY);
   ctx.globalAlpha = 1;
   // 트랙
   const tx = m.x + 10;
   const tw = m.w - 20;
-  const ty = m.y + (short ? 19 : 22);
-  const th = short ? 9.5 : 11.5;
+  const ty = m.y + (short ? 18 : 22);
+  const th = short ? 9 : 11;
   const tg = ctx.createLinearGradient(tx, 0, tx + tw, 0);
   tg.addColorStop(0, "#e85a45");
   tg.addColorStop(0.2, "#ffb347");
   tg.addColorStop(0.5, "#58c7a9");
   tg.addColorStop(0.8, "#ffb347");
   tg.addColorStop(1, "#e85a45");
-  ctx.globalAlpha = 0.88;
+  ctx.globalAlpha = hc ? 1 : 0.9;
   fillRR(tx, ty, tw, th, th / 2, tg);
   ctx.globalAlpha = 1;
-  fillRR(tx + tw / 2 - tw * 0.14, ty, tw * 0.28, th, th / 2, "rgba(255,255,255,0.25)");
-  // 기준 눈금
-  ctx.strokeStyle = "rgba(255,255,255,0.55)";
+  fillRR(tx + tw / 2 - tw * 0.14, ty, tw * 0.28, th, th / 2, "rgba(255,255,255,0.26)");
+  ctx.strokeStyle = "rgba(255,255,255,0.6)";
   ctx.lineWidth = 1.4;
   for (const f of [0.5 - PHYS.WARN / 2, 0.5, 0.5 + PHYS.WARN / 2]) {
     ctx.beginPath();
@@ -3046,25 +4249,23 @@ function drawHud(r) {
     ctx.lineTo(tx + tw * f, ty + th + 1.5);
     ctx.stroke();
   }
-  // 마커
   const xClamped = clamp(r.x / PHYS.FALL, -1, 1);
   const mx = tx + ((xClamped + 1) / 2) * tw;
   const my = ty + th / 2;
   const danger = Math.abs(r.x) > PHYS.WARN;
   const mr = short ? 7 : 8.4;
   ctx.fillStyle = "#fffaf0";
-  ctx.strokeStyle = "#3b2416";
-  ctx.lineWidth = 2.3;
+  ctx.strokeStyle = hc ? "#1e130c" : "#3b2416";
+  ctx.lineWidth = 2.4;
   ctx.beginPath();
   ctx.arc(mx, my, mr, 0, PI2);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = danger ? "#c7442f" : "#2f9d8b";
+  ctx.fillStyle = danger ? "#c7442f" : "#17705f";
   ctx.beginPath();
   ctx.arc(mx, my, mr * 0.45, 0, PI2);
   ctx.fill();
-  // 미터 위 작은 삼각 포인터
-  ctx.fillStyle = danger ? "#c7442f" : "#3b2416";
+  ctx.fillStyle = danger ? "#c7442f" : hc ? "#1e130c" : "#3b2416";
   ctx.beginPath();
   ctx.moveTo(mx, ty - 3.5);
   ctx.lineTo(mx - 4.2, ty - 8.5);
@@ -3073,11 +4274,9 @@ function drawHud(r) {
   ctx.fill();
   ctx.restore();
 
-  // ---- 코치 배너 ----
   drawCoachBanner(r);
 
-  // ---- 출발! / 완주! 텍스트 ----
-  if (r.status === "running" && r.grace > 0 && r.time < 0.85) {
+  if (r.status === "running" && r.grace > 0 && r.time < 0.85 && !r.tutorial) {
     const a = clamp(1 - r.time / 0.85, 0, 1);
     ctx.save();
     ctx.globalAlpha = Math.min(1, a * 1.6);
@@ -3086,9 +4285,9 @@ function drawHud(r) {
     ctx.textBaseline = "middle";
     ctx.lineWidth = 7;
     ctx.strokeStyle = "rgba(59,36,22,0.6)";
-    ctx.strokeText("출발!", W / 2, L.ropeY - viewHudOffset());
+    ctx.strokeText("출발!", W / 2, layout.ropeY - layout.walkerH * 1.25);
     ctx.fillStyle = "#fff0c9";
-    ctx.fillText("출발!", W / 2, L.ropeY - viewHudOffset());
+    ctx.fillText("출발!", W / 2, layout.ropeY - layout.walkerH * 1.25);
     ctx.restore();
   }
   if (r.status === "ended" && r.endReason === "clear") {
@@ -3099,7 +4298,7 @@ function drawHud(r) {
     ctx.textBaseline = "middle";
     ctx.lineWidth = 8;
     ctx.strokeStyle = "rgba(59,36,22,0.55)";
-    const ty2 = L.ropeY - viewHudOffset();
+    const ty2 = layout.ropeY - layout.walkerH * 1.25;
     ctx.strokeText("완주!", W / 2, ty2);
     ctx.fillStyle = "#ffe08a";
     ctx.fillText("완주!", W / 2, ty2);
@@ -3148,10 +4347,50 @@ function drawAttract(themeKey, time) {
 
 function themeKeyForRun(r) {
   if (!r) return "village";
-  if (r.mode === "stage" && r.stage) return r.stage.theme;
-  if (r.mode === "daily") return r.dailyMod && r.dailyMod.key === "fierce" ? "river" : r.dailyMod && r.dailyMod.key === "fickle" ? "market" : "village";
-  if (r.mode === "relay") return "market";
+  if ((r.mode === "stage" || r.mode === "practice") && r.stage) return r.stage.theme;
+  const modKey = r.dailyMod ? r.dailyMod.key : "gentle";
+  if (r.mode === "daily") return modKey === "fierce" ? "river" : modKey === "fickle" ? "market" : "village";
+  if (r.mode === "weekly") return modKey === "fierce" ? "dano" : modKey === "fickle" ? "zelkova" : "market";
+  if (r.mode === "relay" || r.mode === "coop") return "market";
   return "river";
+}
+
+function drawGhost() {
+  if (!ghost || !ghost.run || !run) return;
+  if (scene !== "playing" && scene !== "paused") return;
+  const g = ghost.run;
+  const gx = viewAnchor() + (g.distance - run.distance) * layout.pxPerMeter;
+  const delta = g.distance - run.distance;
+  const wind = run.windNow || 0;
+  if (gx > -70 && gx < W + 70) {
+    drawWalker(g, T, { screenX: gx, ropeDist: run.distance, wind, alpha: 0.36 });
+    const ly = ropeYAt(gx, run.distance, T, wind) - viewWalkerH() * 1.32;
+    ctx.save();
+    ctx.globalAlpha = 0.8;
+    ctx.font = `800 12px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "rgba(28,18,44,0.7)";
+    ctx.fillStyle = "#e7f5ff";
+    ctx.strokeText("고스트", gx, ly);
+    ctx.fillText("고스트", gx, ly);
+    ctx.restore();
+  } else {
+    const label = `고스트 ${delta >= 0 ? "+" : ""}${Math.round(delta)}m`;
+    ctx.save();
+    ctx.font = `800 12px ${FONT}`;
+    ctx.textBaseline = "middle";
+    const tw = ctx.measureText(label).width + 20;
+    const bx = gx < 0 ? 8 : W - tw - 8;
+    const nearX = gx < 0 ? 0 : W;
+    const by = clamp(ropeYAt(nearX, run.distance, T, wind) - viewWalkerH() * 0.15, layout.hudBottom + 56, H - layout.ctrlH - 56);
+    fillRR(bx, by - 12, tw, 24, 12, "rgba(20,16,42,0.72)");
+    ctx.fillStyle = "#e7f5ff";
+    ctx.textAlign = "center";
+    ctx.fillText(label, bx + tw / 2, by + 0.5);
+    ctx.restore();
+  }
 }
 
 function render() {
@@ -3166,12 +4405,13 @@ function render() {
           ? themeKeyForRun(run)
           : "village";
   if (run && (scene === "playing" || scene === "paused" || scene === "results")) {
-    const calm = calmFx();
     ctx.save();
-    if (!calm && shake > 0.01) ctx.translate((Math.random() * 2 - 1) * shake * 7, (Math.random() * 2 - 1) * shake * 5);
+    const sh = fx.state.shake;
+    if (fxShakeOn() && sh > 0.01) ctx.translate((Math.random() * 2 - 1) * sh * 7, (Math.random() * 2 - 1) * sh * 5);
     drawBackdrop(themeKey, run.distance, T, run, run.windNow || 0);
-    drawPolesAndRope(run, themeKey, T, run.windNow || 0, { showFinish: !!run.stage });
+    drawPolesAndRope(run, themeKey, T, run.windNow || 0, { showFinish: !!run.stage && !run.tutorial });
     drawItems(run, T, run.windNow || 0);
+    if (!run.tutorial) drawGhost();
     drawWalker(run, T);
     drawFx();
     ctx.restore();
@@ -3185,9 +4425,25 @@ function render() {
 // 메인 루프
 // ---------------------------------------------------------------------------
 function frame(nowMs) {
-  const dt = Math.min(Math.max((nowMs - lastTs) / 1000, 0), 0.05);
+  const rawDt = Math.max(0, (nowMs - lastTs) / 1000);
+  const dt = Math.min(Math.max(rawDt, 0), 0.05);
   lastTs = nowMs;
   T += dt;
+  pollGamepad();
+  // 적응형 품질: 평균 프레임이 오래 느리면 해상도·연출을 자동으로 낮춤
+  if (!document.hidden) {
+    perf.avg = perf.avg * 0.94 + Math.min(rawDt * 1000, 120) * 0.06;
+    if (T > 4 && perf.avg > 30 && renderScale > 0.72 && scene === "playing") {
+      perf.slowFrames++;
+      if (perf.slowFrames > 100) {
+        renderScale = Math.max(0.72, renderScale * 0.85);
+        perf.low = true;
+        perf.slowFrames = 0;
+        perf.avg = 18;
+        resize();
+      }
+    } else if (perf.slowFrames > 0) perf.slowFrames = 0;
+  }
   if (scene === "playing") updatePlaying(dt);
   else if (scene === "results") updateFx(dt);
   render();
@@ -3197,9 +4453,158 @@ function frame(nowMs) {
 // ---------------------------------------------------------------------------
 // 키보드
 // ---------------------------------------------------------------------------
+function modalSection() {
+  const map = { help: ui.helpScreen, records: ui.recordsScreen, settings: ui.settingsScreen, updates: ui.updatesScreen, welcome: ui.welcomeScreen, practice: ui.practiceScreen, skins: ui.skinsScreen };
+  return map[modal] || null;
+}
+function trapModalFocus(e) {
+  const section = modalSection();
+  if (!section) return;
+  const list = [...section.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')].filter(
+    (el) => el.offsetParent !== null && !el.hidden
+  );
+  if (!list.length) {
+    e.preventDefault();
+    return;
+  }
+  const first = list[0];
+  const last = list[list.length - 1];
+  const ae = document.activeElement;
+  if (!section.contains(ae)) {
+    e.preventDefault();
+    first.focus();
+  } else if (e.shiftKey && (ae === first || ae === section)) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && ae === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+function retryFromResults() {
+  if (!results) return;
+  const res = results;
+  if (res.kind === "stage") startStage(res.stageIndex, { challenge: !!res.challenge });
+  else if (res.kind === "endless") startEndless();
+  else if (res.kind === "daily") startDaily();
+  else if (res.kind === "weekly") startWeekly({ weekKey: res.week });
+  else if (res.kind === "coop") startCoop();
+  else if (res.kind === "relay-pass") beginRelayLeg(1);
+  else if (res.kind === "relay-final") startRelay();
+}
+function pollGamepad() {
+  let pads = [];
+  try {
+    pads = navigator.getGamepads ? navigator.getGamepads() || [] : [];
+  } catch {
+    pads = [];
+  }
+  let pad = null;
+  for (let i = 0; i < pads.length; i++) {
+    if (pads[i] && pads[i].connected) {
+      pad = pads[i];
+      break;
+    }
+  }
+  if (!pad) {
+    gamepadState.connected = false;
+    gamepadState.left = false;
+    gamepadState.right = false;
+    gamepadState.prev = {};
+    return;
+  }
+  if (!gamepadState.connected) {
+    gamepadState.connected = true;
+    announce("게임패드가 연결되었어요.", { force: true });
+  }
+  const ax = Number(pad.axes && pad.axes[0]) || 0;
+  const btn = (i) => !!(pad.buttons && pad.buttons[i] && pad.buttons[i].pressed);
+  gamepadState.left = ax < -0.35 || btn(14);
+  gamepadState.right = ax > 0.35 || btn(15);
+  const fan = btn(0) || btn(2) || btn(5) || btn(7);
+  const start = btn(9);
+  const edge = (name, on) => {
+    const was = !!gamepadState.prev[name];
+    gamepadState.prev[name] = on;
+    return on && !was;
+  };
+  if (scene === "playing" && run) {
+    if (edge("fan", fan)) doFan();
+    if (edge("start", start)) pauseGame();
+  } else if (scene === "paused") {
+    if (edge("start", start) || edge("fan", fan)) resumeGame();
+  } else {
+    gamepadState.prev.fan = fan;
+    gamepadState.prev.start = start;
+    if (!modal && scene === "title" && edge("a", btn(0))) showStages();
+    else if (!modal && scene === "stages" && edge("a", btn(0))) startStage(stageIndex, { challenge: stageMode === "challenge" });
+    else gamepadState.prev.a = btn(0);
+  }
+}
+function updateHudMirror(dt) {
+  void dt;
+  if (T - lastMirrorAt < 0.5) return;
+  lastMirrorAt = T;
+  if (!run || !ui.hudMirror) return;
+  const r = run;
+  const parts = [];
+  if (r.tutorial) parts.push("체험 튜토리얼");
+  else if (r.mode === "stage") parts.push(`${r.stage.name}${r.challenge ? " 도전" : ""}${r.assistUsed ? " 도움 모드" : ""}`);
+  else if (r.mode === "endless") parts.push("끝없는 줄");
+  else if (r.mode === "daily") parts.push(`오늘의 바람 ${r.dateKey} ${r.dailyMod ? r.dailyMod.name : ""}`);
+  else if (r.mode === "weekly") parts.push(`주간 챌린지 ${r.weekKey} ${r.dailyMod ? r.dailyMod.name : ""}`);
+  else if (r.mode === "coop") parts.push("한 줄 두 광대");
+  else if (r.mode === "practice") parts.push("연습 줄");
+  else parts.push("이어달리기");
+  parts.push(`거리 ${Math.floor(r.distance)}미터`);
+  parts.push(`점수 ${fmt(scoreOf(r))}점`);
+  if (r.mode !== "practice" && !r.tutorial) parts.push(`하트 ${r.hearts}개`);
+  parts.push(`부채질 충전 ${r.fanCharge}칸`);
+  parts.push(`기울기 ${Math.round(r.x * 100)}%`);
+  if (r.active) parts.push(`돌풍 ${r.active.dir > 0 ? "오른쪽" : "왼쪽"}`);
+  else if (r.warn) parts.push(`돌풍 예고 ${r.warn.dir > 0 ? "오른쪽" : "왼쪽"}`);
+  else if (r.status === "running") parts.push("균형 안정");
+  ui.hudMirror.textContent = parts.join(", ");
+}
+
 window.addEventListener("keydown", (e) => {
   const c = e.code;
   if (modal) {
+    // 설정: 키 다시 지정
+    if (modal === "settings" && bindCapture) {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (c === "Escape") {
+        bindCapture = null;
+        renderSettings();
+        ui.bindStatus.textContent = "키 변경을 취소했어요.";
+        return;
+      }
+      if (!validBindCode(c)) {
+        ui.bindStatus.textContent = "이 키는 쓸 수 없어요. 문자·숫자·화살표·Space 키를 눌러 주세요.";
+        return;
+      }
+      const other = Object.keys(activeBinds).find((act) => act !== bindCapture && activeBinds[act].includes(c));
+      if (other) {
+        ui.bindStatus.textContent = `이미 ${other === "left" ? "왼쪽" : other === "right" ? "오른쪽" : "부채질"}에 쓰는 키예요.`;
+        return;
+      }
+      const action = bindCapture;
+      save.settings.binds = { ...activeBinds, [action]: [c] };
+      saveNow();
+      loadBinds();
+      bindCapture = null;
+      syncBindHints();
+      renderSettings();
+      const nm = action === "left" ? "왼쪽" : action === "right" ? "오른쪽" : "부채질";
+      ui.bindStatus.textContent = `${nm} 키를 ${bindKeyLabel(c)}(으)로 바꿨어요.`;
+      announce(`${nm} 키가 ${bindKeyLabel(c)}(으)로 바뀌었어요.`, { force: true });
+      return;
+    }
+    if (c === "Tab") {
+      trapModalFocus(e);
+      return;
+    }
     if (c === "Escape" && !e.repeat) {
       e.preventDefault();
       closeModal();
@@ -3225,7 +4630,7 @@ window.addEventListener("keydown", (e) => {
     if (confirm) {
       if (isSecondaryFocused(ui.stageStartBtn)) return;
       e.preventDefault();
-      if (!e.repeat) startStage(stageIndex);
+      if (!e.repeat) startStage(stageIndex, { challenge: stageMode === "challenge" });
       return;
     }
     if (c === "Escape" && !e.repeat) {
@@ -3236,23 +4641,33 @@ window.addEventListener("keydown", (e) => {
   }
   if (scene === "playing") {
     if (!run) return;
+    if (tutorial && c === "Escape" && !e.repeat) {
+      e.preventDefault();
+      finishTutorial(true);
+      return;
+    }
     if ((c === "Escape" || c === "KeyP") && !e.repeat) {
       e.preventDefault();
       pauseGame();
       return;
     }
-    if (c === "Space") {
+    if (eventMatchesBind(e, "fan")) {
       e.preventDefault();
       if (!e.repeat) doFan();
       return;
     }
-    if (c === "ArrowLeft" || c === "KeyA") {
+    if (run.mode === "coop" && c === "KeyF" && !eventMatchesBind(e, "fan")) {
+      e.preventDefault();
+      if (!e.repeat) doFan();
+      return;
+    }
+    if (eventMatchesBind(e, "left")) {
       e.preventDefault();
       keys.left = true;
       updatePlayUI();
       return;
     }
-    if (c === "ArrowRight" || c === "KeyD") {
+    if (eventMatchesBind(e, "right")) {
       e.preventDefault();
       keys.right = true;
       updatePlayUI();
@@ -3287,12 +4702,7 @@ window.addEventListener("keydown", (e) => {
     }
     if (c === "KeyR" && !e.repeat) {
       e.preventDefault();
-      if (performance.now() - resultAt > 260 && results) {
-        if (results.kind === "stage") startStage(results.stageIndex);
-        else if (results.kind === "endless") startEndless();
-        else if (results.kind === "daily") startDaily();
-        else if (results.kind === "relay-final") startRelay();
-      }
+      if (performance.now() - resultAt > 260) retryFromResults();
       return;
     }
     if (c === "Escape" && !e.repeat) {
@@ -3305,10 +4715,10 @@ window.addEventListener("keydown", (e) => {
 
 window.addEventListener("keyup", (e) => {
   const c = e.code;
-  if (c === "ArrowLeft" || c === "KeyA") {
+  if (activeBinds.left && activeBinds.left.includes(c)) {
     keys.left = false;
     updatePlayUI();
-  } else if (c === "ArrowRight" || c === "KeyD") {
+  } else if (activeBinds.right && activeBinds.right.includes(c)) {
     keys.right = false;
     updatePlayUI();
   }
@@ -3320,6 +4730,7 @@ window.addEventListener("blur", () => {
   rightPointers.clear();
   canvasPointers.clear();
   updatePlayUI();
+  if (scene === "playing" && run && !document.hidden) pauseGame();
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && scene === "playing") pauseGame();
@@ -3388,50 +4799,194 @@ canvas.addEventListener("pointercancel", endCanvasPointer);
 canvas.addEventListener("lostpointercapture", endCanvasPointer);
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
+// ---------------------------------------------------------------------------
+// 결과 카드 저장·공유
+// ---------------------------------------------------------------------------
+async function exportShareCard() {
+  if (!results || shareBusy) return;
+  shareBusy = true;
+  try {
+    const res = results;
+    const themeKey = run ? themeKeyForRun(run) : "village";
+    const skinId = save.settings.fanSkin;
+    const dateText = dailyKey();
+    let data;
+    if (res.kind === "stage") {
+      const cleared = res.cleared;
+      const ch = !!res.challenge;
+      const badges = [];
+      if (res.newBest) badges.push("새 기록!");
+      if (res.assistUsed) badges.push("도움 모드");
+      if (ch && cleared) badges.push("도전 클리어!");
+      const sub = cleared
+        ? `${res.stageIndex + 1}번째 무대 · ${ch ? "광대의 도전 · " : ""}${res.length}m 완주`
+        : `${res.stageIndex + 1}번째 무대 · 하트 소진`;
+      const fallNote = res.cleared && (res.falls === 0) ? "한 번도 넘어지지 않았어요!" : res.falls > 0 ? `추락 ${res.falls}회 · 아슬아슬 ${res.closeCalls}번` : "";
+      data = {
+        eyebrow: ch ? (cleared ? "광대의 도전 성공!" : "도전 실패") : cleared ? "공연 성공!" : "다시 도전!",
+        title: res.stageName + (ch ? " · 도전" : ""),
+        subtitle: sub,
+        scoreLabel: "이번 판 점수",
+        scoreText: `${fmt(res.score)}점`,
+        stars: cleared ? res.stars : 0,
+        stats: [
+          { label: "거리", value: `${res.distance}/${res.length}m` },
+          { label: "복주머니", value: `${res.pouches}/${res.pouchTotal}개` },
+          { label: "부채질", value: `${res.fanUses}회` },
+          { label: "추락", value: `${res.falls}회` },
+        ],
+        badges,
+        note: fallNote,
+        themeKey,
+        skinId,
+        dateText,
+      };
+    } else if (res.kind === "endless" || res.kind === "coop") {
+      const isCoop = res.kind === "coop";
+      data = {
+        eyebrow: isCoop ? "한 줄 두 광대" : "끝없는 줄",
+        title: isCoop ? "협동 공연" : "하늘 끝까지",
+        subtitle: `${res.entry.distance}m · 복주머니 ${res.entry.pouches}개`,
+        scoreLabel: "이번 판 점수",
+        scoreText: `${fmt(res.entry.score)}점`,
+        stars: null,
+        stats: [
+          { label: "거리", value: `${res.entry.distance}m` },
+          { label: "복주머니", value: `${res.entry.pouches}개` },
+          { label: "최고 점수", value: `${fmt(res.best.score)}점` },
+          { label: "아슬아슬", value: `${res.closeCalls}번` },
+        ],
+        badges: res.newRecord ? ["새 기록!"] : [],
+        note: isCoop ? "1P 균형 · 2P 부채질" : "",
+        themeKey,
+        skinId,
+        dateText,
+      };
+    } else if (res.kind === "daily" || res.kind === "weekly") {
+      const isWk = res.kind === "weekly";
+      data = {
+        eyebrow: isWk ? "주간 챌린지" : "오늘의 바람",
+        title: res.mod.name,
+        subtitle: `${res.date} · 같은 바람에 도전`,
+        scoreLabel: isWk ? "이번 주 점수" : "오늘의 점수",
+        scoreText: `${fmt(res.entry.score)}점`,
+        stars: null,
+        stats: [
+          { label: "거리", value: `${res.entry.distance}m` },
+          { label: "복주머니", value: `${res.entry.pouches}개` },
+          { label: "최고 점수", value: `${fmt(res.best.score)}점` },
+          { label: "아슬아슬", value: `${res.closeCalls}번` },
+        ],
+        badges: res.newRecord ? [isWk ? "이번 주 최고!" : "오늘의 최고!"] : [],
+        note: res.mod.desc,
+        themeKey,
+        skinId,
+        dateText,
+      };
+    } else {
+      data = {
+        eyebrow: "이어달리기 결과",
+        title: res.winner === 0 ? "무승부!" : `플레이어 ${res.winner} 승리!`,
+        subtitle: `두 사람의 거리 ${fmt(res.totalDistance)}m`,
+        scoreLabel: "합산 점수",
+        scoreText: `${fmt(res.combined)}점`,
+        stars: null,
+        stats: [
+          { label: "플레이어 1", value: `${fmt(res.p1.score)}점` },
+          { label: "플레이어 2", value: `${fmt(res.p2.score)}점` },
+          { label: "1P 거리", value: `${res.p1.distance}m` },
+          { label: "2P 거리", value: `${res.p2.distance}m` },
+        ],
+        badges: res.newRecord ? ["최고 합산 기록!"] : [],
+        note: "한 줄 두 광대의 호흡!",
+        themeKey,
+        skinId,
+        dateText,
+      };
+    }
+    const canvasEl = renderShareCard(data);
+    const blob = await new Promise((resolve) => canvasEl.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("no blob");
+    const fname = `sky-tightrope-result-${fileStamp()}-${String(new Date().getHours()).padStart(2, "0")}${String(new Date().getMinutes()).padStart(2, "0")}.png`;
+    const file = new File([blob], fname, { type: "image/png" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: "줄 위의 광대 — 결과", text: `${data.title} · ${data.scoreText}` });
+        shareBusy = false;
+        return;
+      } catch (err) {
+        if (err && err.name === "AbortError") {
+          shareBusy = false;
+          return;
+        }
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fname;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1600);
+    showToast(`<b>결과 카드 저장!</b> ${escapeHtml(fname)}`);
+    announce("결과 카드를 이미지로 저장했어요.", { force: true });
+  } catch {
+    announce("결과 카드를 만들지 못했어요.", { force: true });
+  } finally {
+    shareBusy = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 타이틀
-ui.playStagesBtn.addEventListener("click", () => {
-  engine.ensure();
-  engine.play("click");
-  showStages();
-});
-ui.modeEndlessBtn.addEventListener("click", () => {
-  engine.ensure();
-  engine.play("click");
-  startEndless();
-});
-ui.modeDailyBtn.addEventListener("click", () => {
-  engine.ensure();
-  engine.play("click");
-  startDaily();
-});
-ui.modeRelayBtn.addEventListener("click", () => {
-  engine.ensure();
-  engine.play("click");
-  startRelay();
-});
-ui.recordsBtn.addEventListener("click", () => {
+// ---------------------------------------------------------------------------
+function titleMenuClick(fn) {
   engine.ensure();
   if (scene === "title" && !engine.debugState().musicOn) engine.startMenu();
   engine.play("click");
-  openModal("records");
-});
-ui.helpBtn.addEventListener("click", () => {
+  fn();
+}
+ui.playStagesBtn.addEventListener("click", () => titleMenuClick(() => showStages()));
+ui.modeEndlessBtn.addEventListener("click", () => titleMenuClick(() => startEndless()));
+ui.modeDailyBtn.addEventListener("click", () => titleMenuClick(() => startDaily()));
+ui.modeWeeklyBtn.addEventListener("click", () => titleMenuClick(() => startWeekly()));
+ui.modeCoopBtn.addEventListener("click", () => titleMenuClick(() => startCoop()));
+ui.modePracticeBtn.addEventListener("click", () => titleMenuClick(() => openModal("practice")));
+ui.modeRelayBtn.addEventListener("click", () => titleMenuClick(() => startRelay()));
+ui.recordsBtn.addEventListener("click", () => titleMenuClick(() => openModal("records")));
+ui.skinsBtn.addEventListener("click", () => titleMenuClick(() => openModal("skins")));
+ui.helpBtn.addEventListener("click", () => titleMenuClick(() => openModal("help")));
+ui.settingsBtn.addEventListener("click", () => titleMenuClick(() => openModal("settings")));
+ui.updatesBtn.addEventListener("click", () => titleMenuClick(() => openModal("updates")));
+ui.shellMuteBtn.addEventListener("click", () => {
   engine.ensure();
-  if (scene === "title" && !engine.debugState().musicOn) engine.startMenu();
-  engine.play("click");
-  openModal("help");
+  toggleMute();
 });
-ui.settingsBtn.addEventListener("click", () => {
+
+// 웰컴 · 튜토리얼
+ui.welcomeTutorialBtn.addEventListener("click", () => {
   engine.ensure();
-  if (scene === "title" && !engine.debugState().musicOn) engine.startMenu();
   engine.play("click");
-  openModal("settings");
+  startTutorial("welcome");
 });
-ui.updatesBtn.addEventListener("click", () => {
+ui.welcomeSkipBtn.addEventListener("click", () => {
   engine.ensure();
-  if (scene === "title" && !engine.debugState().musicOn) engine.startMenu();
   engine.play("click");
-  openModal("updates");
+  skipWelcome();
+});
+ui.tutorialPrimaryBtn.addEventListener("click", () => {
+  engine.play("click");
+  finishTutorial(true);
+});
+ui.tutorialSkipBtn.addEventListener("click", () => {
+  engine.play("click");
+  finishTutorial(true);
+});
+ui.helpTutorialBtn.addEventListener("click", () => {
+  engine.ensure();
+  engine.play("click");
+  startTutorial("help");
 });
 
 // 무대 선택
@@ -3442,9 +4997,24 @@ ui.stageList.addEventListener("click", (e) => {
   selectStage(Number(btn.dataset.idx));
   focusLater(ui.stageStartBtn, () => scene === "stages" && !modal);
 });
+ui.stageModeBtns.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-mode]");
+  if (!btn || btn.disabled) return;
+  stageMode = btn.dataset.mode === "challenge" ? "challenge" : "normal";
+  engine.play("click");
+  updateStageDetail();
+  announce(stageMode === "challenge" ? "광대의 도전 모드를 선택했어요. 바람과 쏠림이 강해집니다." : "일반 공연 모드를 선택했어요.");
+});
+ui.stageAssistBtn.addEventListener("click", () => {
+  save.settings.assist = !save.settings.assist;
+  saveNow();
+  updateStageDetail();
+  engine.play("click");
+  announce(save.settings.assist ? "도움 모드를 켰어요. 축제 공연에서 하트·부채 +1, 안정성·돌풍·쏠림이 완화돼요." : "도움 모드를 껐어요.", { force: true });
+});
 ui.stageStartBtn.addEventListener("click", () => {
   engine.play("click");
-  startStage(stageIndex);
+  startStage(stageIndex, { challenge: stageMode === "challenge" });
 });
 ui.stageHomeBtn.addEventListener("click", () => {
   engine.play("click");
@@ -3473,6 +5043,7 @@ ui.resultsPrimary.addEventListener("click", () => {
 });
 ui.resultsSecondary.addEventListener("click", () => performSecondary());
 ui.resultsExtraBtn.addEventListener("click", () => performExtra());
+ui.resultsShareBtn.addEventListener("click", () => exportShareCard());
 ui.resultsHome.addEventListener("click", () => resultsHome());
 
 // 모달 공통
@@ -3480,16 +5051,234 @@ ui.helpCloseBtn.addEventListener("click", () => closeModal());
 ui.recordsCloseBtn.addEventListener("click", () => closeModal());
 ui.updatesCloseBtn.addEventListener("click", () => closeModal());
 ui.settingsCloseBtn.addEventListener("click", () => closeModal());
+ui.skinsCloseBtn.addEventListener("click", () => closeModal());
+ui.practiceCloseBtn.addEventListener("click", () => closeModal());
 for (const [el, name] of [
   [ui.helpScreen, "help"],
   [ui.recordsScreen, "records"],
   [ui.updatesScreen, "updates"],
   [ui.settingsScreen, "settings"],
+  [ui.skinsScreen, "skins"],
+  [ui.practiceScreen, "practice"],
 ]) {
   el.addEventListener("pointerdown", (e) => {
     if (e.target === el && modal === name) closeModal();
   });
 }
+
+// 꾸미기
+ui.skinsList.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-skin]");
+  if (!btn || btn.disabled) return;
+  const sk = skinById(btn.dataset.skin);
+  if (!skinUnlocked(sk, save)) return;
+  save.settings.fanSkin = sk.id;
+  saveNow();
+  renderSkins();
+  engine.play("click");
+  ui.skinsStatus.textContent = `「${sk.name}」 부채를 선택했어요. 갓끈과 허리띠 색도 함께 바뀌어요.`;
+  announce(`부채 스킨 ${sk.name}을 선택했어요.`, { force: true });
+});
+
+// 연습 줄 · 나만의 바람길
+function bindPracticeSeg(container) {
+  if (!container) return;
+  container.addEventListener("click", (e) => {
+    const btn = e.target.closest(".seg-btn");
+    if (!btn) return;
+    container.querySelectorAll(".seg-btn").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+    savePracticeInputs();
+    engine.play("click");
+  });
+}
+bindPracticeSeg(ui.practiceSpeedBtns);
+bindPracticeSeg(ui.practiceWindBtns);
+bindPracticeSeg(ui.practiceBiasBtns);
+bindPracticeSeg(ui.practiceItemsBtns);
+if (ui.practiceTheme) {
+  ui.practiceTheme.addEventListener("change", () => {
+    savePracticeInputs();
+    engine.play("click");
+  });
+}
+function newTrackId() {
+  return "track-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6);
+}
+ui.trackSaveBtn.addEventListener("click", () => {
+  const cfg = savePracticeInputs();
+  const list = save.customTracks || [];
+  if (list.length >= 12) {
+    ui.trackStatus.textContent = "바람길은 최대 12개까지 저장할 수 있어요. 하나를 지우고 다시 저장해 주세요.";
+    return;
+  }
+  const nm = (ui.trackName.value || "").trim().slice(0, 18) || `바람길 ${list.length + 1}`;
+  const track = { id: newTrackId(), name: nm, ...cfg, createdAt: Date.now() };
+  save.customTracks = [track, ...list].slice(0, 12);
+  saveNow();
+  ui.trackName.value = "";
+  renderTrackList();
+  ui.trackStatus.textContent = `「${nm}」 바람길을 저장했어요. 목록에서 공연하거나 JSON으로 공유할 수 있어요.`;
+  announce(`나만의 바람길 ${nm}을 저장했어요.`, { force: true });
+});
+ui.trackList.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-track-act]");
+  if (!btn) return;
+  const t = (save.customTracks || []).find((x) => x.id === btn.dataset.id);
+  if (!t) return;
+  if (btn.dataset.trackAct === "del") {
+    save.customTracks = (save.customTracks || []).filter((x) => x.id !== t.id);
+    saveNow();
+    renderTrackList();
+    ui.trackStatus.textContent = `「${t.name}」 바람길을 삭제했어요.`;
+    return;
+  }
+  if (btn.dataset.trackAct === "play") {
+    engine.play("click");
+    modal = null;
+    modalReturn = null;
+    startPracticeWithConfig({ theme: t.theme, wind: t.wind, bias: t.bias, speed: t.speed, items: t.items });
+    tutorial = null;
+    announce(`나만의 바람길 「${t.name}」 연습을 시작합니다.`, { force: true });
+  }
+});
+function importTracksFromText(text) {
+  try {
+    const data = JSON.parse(text);
+    const list = Array.isArray(data) ? data : data && Array.isArray(data.tracks) ? data.tracks : null;
+    if (!list) return { ok: false, added: 0 };
+    let added = 0;
+    const used = new Set((save.customTracks || []).map((t) => t.id));
+    for (const raw of list.slice(0, 30)) {
+      if (!raw || typeof raw !== "object" || !STAGE_THEMES[raw.theme]) continue;
+      const w = clamp(Math.floor(Number(raw.wind) || 0), 0, 3);
+      const b = clamp(Math.floor(Number(raw.bias) || 0), 0, 3);
+      const sp = clamp(Math.floor(Number(raw.speed) || 0), 0, 2);
+      const name = String(raw.name || "").trim().slice(0, 18) || "불러온 바람길";
+      let id = String(raw.id || newTrackId()).slice(0, 40);
+      if (used.has(id)) id = newTrackId();
+      used.add(id);
+      save.customTracks = [{ id, name, theme: raw.theme, wind: w, bias: b, speed: sp, items: raw.items ? 1 : 0, createdAt: Number(raw.createdAt) || Date.now() }, ...(save.customTracks || [])].slice(0, 12);
+      added++;
+      if ((save.customTracks || []).length >= 12 || added >= 12) break;
+    }
+    if (added > 0) saveNow();
+    return { ok: added > 0, added };
+  } catch {
+    return { ok: false, added: 0 };
+  }
+}
+ui.trackExportBtn.addEventListener("click", () => {
+  const tracks = save.customTracks || [];
+  if (!tracks.length) {
+    ui.trackStatus.textContent = "내보낼 바람길이 없어요. 먼저 저장해 주세요.";
+    return;
+  }
+  const payload = JSON.stringify({ app: "sky-tightrope", type: "custom-tracks", version: 1, exportedAt: new Date().toISOString(), tracks }, null, 2);
+  const ok = downloadText(`sky-tightrope-tracks-${fileStamp()}.json`, payload, "application/json");
+  ui.trackStatus.textContent = ok ? `바람길 ${tracks.length}개를 JSON 파일로 내보냈어요.` : "파일을 만들지 못했어요.";
+});
+ui.trackImportFile.addEventListener("change", async () => {
+  const f = ui.trackImportFile.files && ui.trackImportFile.files[0];
+  if (!f) return;
+  try {
+    const text = await f.text();
+    const res = importTracksFromText(text);
+    if (res.ok) {
+      renderTrackList();
+      ui.trackStatus.textContent = `바람길 ${res.added}개를 불러왔어요.`;
+      announce(`나만의 바람길 ${res.added}개를 불러왔습니다.`, { force: true });
+    } else {
+      ui.trackStatus.textContent = "불러오지 못했어요. 내보낸 바람길 JSON 파일인지 확인해 주세요.";
+    }
+  } catch {
+    ui.trackStatus.textContent = "파일을 읽지 못했어요.";
+  } finally {
+    ui.trackImportFile.value = "";
+  }
+});
+ui.practiceStartBtn.addEventListener("click", () => {
+  engine.play("click");
+  startPractice();
+});
+
+// 기록 모달 도구 (모드별 초기화 · CSV · JSON)
+function disarmRecordsReset() {
+  if (recordsArm.timer) clearTimeout(recordsArm.timer);
+  recordsArm.timer = null;
+  if (recordsArm.key) {
+    const btn = ui.recordsScreen.querySelector(`[data-reset="${recordsArm.key}"]`);
+    if (btn) {
+      btn.dataset.armed = "0";
+      btn.textContent = btn.dataset.orig || btn.textContent;
+    }
+  }
+  recordsArm.key = null;
+}
+ui.recordsScreen.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-reset]");
+  if (!btn) return;
+  const key = btn.dataset.reset;
+  const label = btn.dataset.orig || btn.textContent;
+  if (!btn.dataset.orig) btn.dataset.orig = label;
+  if (recordsArm.key !== key) {
+    disarmRecordsReset();
+    recordsArm.key = key;
+    btn.dataset.armed = "1";
+    btn.textContent = "한 번 더!";
+    ui.recordsStatus.textContent = `「${label}」 기록을 지우려면 버튼을 한 번 더 누르세요.`;
+    recordsArm.timer = setTimeout(() => disarmRecordsReset(), 3600);
+    return;
+  }
+  disarmRecordsReset();
+  resetRecordsPart(save, key);
+  if (key === "stages" || key === "history") save.stats.fallBuckets = key === "stages" ? {} : save.stats.fallBuckets;
+  saveNow();
+  updateTitleProgress();
+  renderRecords();
+  ui.recordsStatus.textContent = `「${label}」 기록을 초기화했어요. (칭호·별도 함께 갱신)`;
+  announce(`${label} 기록을 초기화했어요.`, { force: true });
+});
+function applyRestoredSave(restored) {
+  save = restored;
+  saveNow();
+  loadBinds();
+  applyVolumes();
+  applyAccessibility();
+  syncMuteUI();
+  syncBindHints();
+  updateTitleProgress();
+  renderStages();
+  if (modal === "settings") renderSettings();
+  if (modal === "records") renderRecords();
+  if (modal === "practice") { syncPracticeInputs(); renderTrackList(); }
+  if (modal === "skins") renderSkins();
+}
+ui.recordsExportCsvBtn.addEventListener("click", () => {
+  const ok = downloadText(`sky-tightrope-records-${fileStamp()}.csv`, "\uFEFF" + buildRecordsCsv(save), "text/csv;charset=utf-8");
+  ui.recordsStatus.textContent = ok ? "기록 CSV 파일을 내보냈어요. (다운로드 폴더 확인)" : "파일을 만들지 못했어요.";
+});
+ui.recordsExportJsonBtn.addEventListener("click", () => {
+  const ok = downloadText(`sky-tightrope-backup-${fileStamp()}.json`, buildBackup(save), "application/json");
+  ui.recordsStatus.textContent = ok ? "백업 JSON 파일을 내보냈어요. 새 기기에서 'JSON 복원'으로 불러올 수 있어요." : "파일을 만들지 못했어요.";
+});
+async function handleBackupFile(input, statusEl) {
+  const f = input.files && input.files[0];
+  if (!f) return;
+  try {
+    const text = await f.text();
+    const restored = parseBackup(text);
+    if (restored) {
+      applyRestoredSave(restored);
+      if (statusEl) statusEl.textContent = "백업을 복원했어요. 기록·설정·업적·바람길이 되살아났습니다.";
+      announce("백업을 복원했습니다.", { force: true });
+    } else if (statusEl) statusEl.textContent = "복원하지 못했어요. 달빛 풍물단이 아닌 줄 위의 광대 백업 JSON인지 확인해 주세요.";
+  } catch {
+    if (statusEl) statusEl.textContent = "파일을 읽지 못했어요.";
+  } finally {
+    input.value = "";
+  }
+}
+ui.recordsImportJson.addEventListener("change", () => handleBackupFile(ui.recordsImportJson, ui.recordsStatus));
 
 // 설정
 function bindVolumeSlider(input, valEl, key) {
@@ -3504,17 +5293,100 @@ function bindVolumeSlider(input, valEl, key) {
 bindVolumeSlider(ui.volMaster, ui.volMasterVal, "master");
 bindVolumeSlider(ui.volMusic, ui.volMusicVal, "music");
 bindVolumeSlider(ui.volSfx, ui.volSfxVal, "sfx");
-ui.toggleFx.addEventListener("click", () => {
-  save.settings.reduceFx = !save.settings.reduceFx;
+function beginBindCapture(action) {
+  bindCapture = action;
+  renderSettings();
+  engine.play("click");
+  ui.bindStatus.textContent = `${action === "left" ? "왼쪽" : action === "right" ? "오른쪽" : "부채질"}에 쓸 새 키를 누르세요. (Esc로 취소)`;
+}
+ui.bindLeftBtn.addEventListener("click", () => beginBindCapture("left"));
+ui.bindRightBtn.addEventListener("click", () => beginBindCapture("right"));
+ui.bindFanBtn.addEventListener("click", () => beginBindCapture("fan"));
+ui.bindResetBtn.addEventListener("click", () => {
+  save.settings.binds = { left: DEFAULT_BINDS.left.slice(), right: DEFAULT_BINDS.right.slice(), fan: DEFAULT_BINDS.fan.slice() };
+  saveNow();
+  loadBinds();
+  bindCapture = null;
+  syncBindHints();
+  renderSettings();
+  ui.bindStatus.textContent = "기본 키(←/A, →/D, Space)로 되돌렸어요.";
+  announce("기본 키로 되돌렸어요.", { force: true });
+});
+ui.sensitivityBtns.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-sens]");
+  if (!btn) return;
+  save.settings.sensitivity = btn.dataset.sens;
   saveNow();
   renderSettings();
-  ui.live.textContent = save.settings.reduceFx ? "연출 줄이기를 켰어요. 화면 흔들림과 파티클, 가랜드 흔들림을 줄입니다." : "연출 줄이기를 껐어요.";
+  engine.play("click");
+  announce(`조작 감도를 ${btn.textContent}로 설정했어요.`, { force: true });
 });
-ui.settingsMuteBtn.addEventListener("click", () => toggleMute());
+ui.toggleAssist.addEventListener("click", () => {
+  save.settings.assist = !save.settings.assist;
+  saveNow();
+  renderSettings();
+  updateStageDetail();
+  engine.play("click");
+  announce(save.settings.assist ? "도움 모드를 켰어요. 축제 공연에서만 적용돼요." : "도움 모드를 껐어요.", { force: true });
+});
+ui.toggleHaptics.addEventListener("click", () => {
+  save.settings.haptics = !save.settings.haptics;
+  saveNow();
+  renderSettings();
+  if (save.settings.haptics) haptic(20);
+  announce(save.settings.haptics ? "진동 피드백을 켰어요." : "진동 피드백을 껐어요.", { force: true });
+});
+ui.toggleCaptions.addEventListener("click", () => {
+  save.settings.captions = !save.settings.captions;
+  saveNow();
+  renderSettings();
+  announce(save.settings.captions ? "효과음 캡션을 켰어요. 소리와 함께 짧은 글씨가 표시돼요." : "효과음 캡션을 껐어요.", { force: true });
+});
+ui.textSizeBtns.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-size]");
+  if (!btn) return;
+  save.settings.textSize = btn.dataset.size === "large" ? "large" : "normal";
+  saveNow();
+  renderSettings();
+  announce(save.settings.textSize === "large" ? "글자를 크게 표시해요." : "글자를 보통 크기로 표시해요.", { force: true });
+});
+ui.contrastBtns.addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-contrast]");
+  if (!btn) return;
+  save.settings.contrast = btn.dataset.contrast === "high" ? "high" : "normal";
+  saveNow();
+  renderSettings();
+  announce(save.settings.contrast === "high" ? "고대비 테마를 켰어요." : "기본 대비로 되돌렸어요.", { force: true });
+});
+function bindFxToggle(btn, key, label) {
+  btn.addEventListener("click", () => {
+    save.settings.fx[key] = !save.settings.fx[key];
+    saveNow();
+    renderSettings();
+    engine.play("click");
+    announce(`${label}을 ${save.settings.fx[key] ? "켰어요" : "껐어요"}.`, { force: true });
+  });
+}
+bindFxToggle(ui.toggleFxShake, "shake", "화면 흔들림");
+bindFxToggle(ui.toggleFxAmbient, "ambient", "배경 움직임");
+bindFxToggle(ui.toggleFxParticles, "particles", "파티클·불꽃");
+ui.settingsMuteBtn.addEventListener("click", () => {
+  toggleMute();
+  renderSettings();
+});
 ui.resetRecordsBtn.addEventListener("click", () => handleResetAll());
 ui.resetRecordsBtn.addEventListener("blur", () => {
   if (ui.resetRecordsBtn.dataset.armed === "1") disarmReset();
 });
+ui.exportCsvBtn.addEventListener("click", () => {
+  const ok = downloadText(`sky-tightrope-records-${fileStamp()}.csv`, "\uFEFF" + buildRecordsCsv(save), "text/csv;charset=utf-8");
+  ui.recordIoStatus.textContent = ok ? "기록 CSV 파일을 내보냈어요. (다운로드 폴더 확인)" : "파일을 만들지 못했어요.";
+});
+ui.exportJsonBtn.addEventListener("click", () => {
+  const ok = downloadText(`sky-tightrope-backup-${fileStamp()}.json`, buildBackup(save), "application/json");
+  ui.recordIoStatus.textContent = ok ? "백업 JSON 파일을 내보냈어요. 새 기기에서 'JSON 복원'으로 불러올 수 있어요." : "파일을 만들지 못했어요.";
+});
+ui.importJsonFile.addEventListener("change", () => handleBackupFile(ui.importJsonFile, ui.recordIoStatus));
 
 // 창 크기·회전 대응
 window.addEventListener("resize", resize);
@@ -3545,6 +5417,9 @@ window.__OHMYGAME_PLAYTEST__ = () => {
           status: r.status,
           endReason: r.endReason,
           mode: r.mode,
+          challenge: !!r.challenge,
+          assistUsed: !!r.assistUsed,
+          tutorial: !!r.tutorial,
           distance: Math.round(r.distance * 10) / 10,
           time: Math.round(r.time * 10) / 10,
           x: Math.round(r.x * 1000) / 1000,
@@ -3554,6 +5429,7 @@ window.__OHMYGAME_PLAYTEST__ = () => {
           maxHearts: r.maxHearts,
           falls: r.falls,
           grace: Math.round(r.grace * 100) / 100,
+          fanMax: r.fanMax,
           fanCharge: r.fanCharge,
           fanCooldown: Math.round(r.fanCooldown * 100) / 100,
           fanUses: r.fanUses,
@@ -3574,8 +5450,16 @@ window.__OHMYGAME_PLAYTEST__ = () => {
           playerIdx: r.playerIdx ?? -1,
           dailyMod: r.dailyMod ? r.dailyMod.key : null,
           seed: r.seed,
+          weekKey: r.weekKey || null,
+          closeCalls: r.closeCalls || 0,
+          lastFallReason: r.lastFallReason || null,
+          fallLog: (r.fallLog || []).map((f) => ({ distance: f.distance, reason: f.reason })),
         }
       : null,
+    tutorialStep: tutorial ? tutorial.step : null,
+    tutorialDone: tutorial ? !!tutorial.done : false,
+    ghost: ghost && ghost.run ? { distance: Math.round(ghost.run.distance * 10) / 10, step: ghost.step, traceLen: ghost.trace.length } : null,
+    stageMode,
     results: results
       ? {
           kind: results.kind,
@@ -3588,6 +5472,12 @@ window.__OHMYGAME_PLAYTEST__ = () => {
           newRecord: results.newRecord ?? results.newBest ?? null,
           winner: results.winner ?? null,
           combined: results.combined ?? null,
+          challenge: !!results.challenge,
+          assistUsed: !!results.assistUsed,
+          achievements: (results.achievements || []).map((a) => a.id),
+          week: results.week || null,
+          closeCalls: results.closeCalls || 0,
+          fallLog: (results.fallLog || []).map((f) => ({ distance: Math.round(f.distance), reason: f.reason })),
         }
       : null,
     save: {
@@ -3600,9 +5490,21 @@ window.__OHMYGAME_PLAYTEST__ = () => {
       bestDaily: currentDailyBest(),
       dailyTop: currentDailyTop(),
       relayBest: save.relayBest,
+      weeklyBest: currentWeeklyBest(),
+      weeklyTop: currentWeeklyTop(),
+      coopBest: save.coopBest,
+      coopTop: save.coopTop,
+      achievements: Object.keys(save.achievements || {}),
+      achievementCount: achievementCount(save),
+      history: save.history.slice(0, 5),
+      historyCount: save.history.length,
+      stats: JSON.parse(JSON.stringify(save.stats)),
+      customTracks: JSON.parse(JSON.stringify(save.customTracks || [])),
       totalRuns: save.totalRuns,
       settings: JSON.parse(JSON.stringify(save.settings)),
     },
+    bindLabels: { left: bindDisplay("left"), right: bindDisplay("right"), fan: bindDisplay("fan") },
+    perf: { avg: Math.round(perf.avg * 10) / 10, low: perf.low, renderScale },
     audio: engine.debugState(),
     guardPushed,
     coach: coach ? coach.text : null,
@@ -3621,22 +5523,59 @@ window.__OHMYGAME_PLAYTEST__ = () => {
 
 if (new URLSearchParams(location.search).has("debug")) {
   window.__SKYTROPE_DEBUG__ = {
-    startStage(idx = 0) {
+    startStage(idx = 0, opts = {}) {
       const i = clamp(idx | 0, 0, STAGES.length - 1);
       if (!isStageUnlocked(save, i)) return false;
-      startStage(i);
+      startStage(i, { challenge: !!opts.challenge });
       return true;
     },
     startEndless(opts = {}) {
       relaySession = null;
+      tutorial = null;
       beginRun({ mode: "endless", seed: opts.seed });
     },
     startDaily(opts = {}) {
       relaySession = null;
+      tutorial = null;
       beginRun({ mode: "daily", dateKey: opts.dateKey, seed: opts.seed });
+    },
+    startWeekly(opts = {}) {
+      relaySession = null;
+      tutorial = null;
+      beginRun({ mode: "weekly", weekKey: opts.weekKey });
+    },
+    startCoop(opts = {}) {
+      relaySession = null;
+      tutorial = null;
+      beginRun({ mode: "coop", seed: opts.seed });
+    },
+    startPractice(cfg) {
+      const merged = { ...practiceCfgFromSave(), ...(cfg || {}) };
+      if (modal) {
+        modal = null;
+        modalReturn = null;
+      }
+      startPracticeWithConfig(merged);
+    },
+    startTutorial(origin = "welcome") {
+      startTutorial(origin);
+    },
+    setTutorialStep(n) {
+      if (tutorial) setTutorialStep(clamp(n | 0, 0, 3));
+    },
+    completeTutorial() {
+      if (tutorial) completeTutorial();
+    },
+    finishTutorial(goStages = true) {
+      finishTutorial(!!goStages);
+    },
+    setStageMode(mode) {
+      stageMode = mode === "challenge" ? "challenge" : "normal";
+      if (scene === "stages") renderStages();
     },
     startRelay(seed) {
       relaySession = { seed: seed === undefined ? 555 : Number(seed) >>> 0, leg: 0, p1: null };
+      tutorial = null;
       beginRelayLeg(0);
     },
     beginRelayLeg,
@@ -3674,7 +5613,7 @@ if (new URLSearchParams(location.search).has("debug")) {
       run.pouchCount = s >= 2 ? run.stage.pouchGoal : 0;
       run.bonusScore = run.pouchCount * PHYS.POUCH_SCORE;
       run.falls = s >= 3 ? 0 : 1;
-      run.hearts = s >= 3 ? run.maxHearts : 2;
+      run.hearts = s >= 3 ? run.maxHearts : Math.min(2, run.maxHearts);
       run.x = 0;
       run.v = 0;
       run.grace = 1;
@@ -3711,24 +5650,37 @@ if (new URLSearchParams(location.search).has("debug")) {
     resetSave() {
       save = defaultSave();
       saveNow();
+      loadBinds();
       applyVolumes();
+      applyAccessibility();
+      syncMuteUI();
+      syncBindHints();
       updateTitleProgress();
       renderStages();
       if (modal === "settings") renderSettings();
       if (modal === "records") renderRecords();
-      syncMuteUI();
+      if (modal === "skins") renderSkins();
+      if (modal === "practice") renderPracticeModal();
     },
     setSave(mut) {
       if (typeof mut === "function") mut(save);
       save = sanitizeSave(save);
       saveNow();
+      loadBinds();
+      applyVolumes();
+      applyAccessibility();
+      syncMuteUI();
+      syncBindHints();
       updateTitleProgress();
       renderStages();
       if (modal === "settings") renderSettings();
       if (modal === "records") renderRecords();
+      if (modal === "skins") renderSkins();
+      if (modal === "practice") renderPracticeModal();
     },
     openModal(name) {
-      openModal(name);
+      if (name === "welcome") openWelcome();
+      else openModal(name);
     },
     closeModal() {
       closeModal();
@@ -3743,8 +5695,64 @@ if (new URLSearchParams(location.search).has("debug")) {
       engine.setMuted(!!m);
       syncMuteUI();
     },
+    setAssist(v) {
+      save.settings.assist = !!v;
+      saveNow();
+      updateStageDetail();
+    },
+    setSensitivity(s) {
+      if (SENSITIVITY[s]) {
+        save.settings.sensitivity = s;
+        saveNow();
+      }
+    },
+    setSkin(id) {
+      if (skinById(id).id === id) {
+        save.settings.fanSkin = id;
+        saveNow();
+      }
+    },
+    setFx(key, v) {
+      if (key in save.settings.fx) {
+        save.settings.fx[key] = !!v;
+        saveNow();
+      }
+    },
+    setBind(action, code) {
+      if (!["left", "right", "fan"].includes(action) || !validBindCode(code)) return false;
+      const other = Object.keys(activeBinds).find((a) => a !== action && activeBinds[a].includes(code));
+      if (other) return false;
+      save.settings.binds = { ...activeBinds, [action]: [code] };
+      saveNow();
+      loadBinds();
+      syncBindHints();
+      return true;
+    },
+    resetBinds() {
+      save.settings.binds = { left: DEFAULT_BINDS.left.slice(), right: DEFAULT_BINDS.right.slice(), fan: DEFAULT_BINDS.fan.slice() };
+      saveNow();
+      loadBinds();
+      syncBindHints();
+    },
+    setTextSize(sz) {
+      save.settings.textSize = sz === "large" ? "large" : "normal";
+      saveNow();
+      applyAccessibility();
+    },
+    setContrast(c) {
+      save.settings.contrast = c === "high" ? "high" : "normal";
+      saveNow();
+      applyAccessibility();
+    },
+    setPracticeCfg(cfg) {
+      save.settings.practice = { ...practiceCfgFromSave(), ...(cfg || {}) };
+      save.settings.practice = sanitizeSave(save).settings.practice;
+      saveNow();
+      if (modal === "practice") renderPracticeModal();
+    },
     setReduceFx(v) {
-      save.settings.reduceFx = !!v;
+      const on = !v;
+      save.settings.fx = { shake: on, ambient: on, particles: on };
       saveNow();
     },
     setVolume(k, v) {
@@ -3758,7 +5766,25 @@ if (new URLSearchParams(location.search).has("debug")) {
       const seed = dailySeed(k);
       return { key: k, seed, mod: dailyModifier(seed) };
     },
+    previewWeekly(date) {
+      const k = weeklyKey(date instanceof Date ? date : date ? new Date(date) : new Date());
+      const seed = weeklySeed(k);
+      return { key: k, seed, mod: dailyModifier(seed) };
+    },
+    exportBackup() {
+      return buildBackup(save);
+    },
+    importBackup(text) {
+      const restored = parseBackup(text);
+      if (!restored) return false;
+      applyRestoredSave(restored);
+      return true;
+    },
+    buildCsv() {
+      return buildRecordsCsv(save);
+    },
     dailyKey,
+    weeklyKey,
     dailyVariant: (seed) => dailyModifier(seed),
   };
 }
@@ -3766,7 +5792,12 @@ if (new URLSearchParams(location.search).has("debug")) {
 // ---------------------------------------------------------------------------
 // 시작
 // ---------------------------------------------------------------------------
+loadBinds();
+applyAccessibility();
+syncBindHints();
+applyAudioSupportUI();
 syncMuteUI();
+if (!engine.isSupported()) setTimeout(() => canPlayAudio(), 900);
 updateTitleProgress();
 resize();
 syncOverlays();
@@ -3774,4 +5805,5 @@ updatePlayUI(true);
 T = 0;
 lastTs = performance.now();
 requestAnimationFrame(frame);
-focusLater(ui.playStagesBtn, () => scene === "title" && !modal);
+if (!save.settings.tutorialSeen) openWelcome();
+else focusLater(ui.playStagesBtn, () => scene === "title" && !modal);

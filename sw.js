@@ -1,5 +1,5 @@
 // 줄 위의 광대 서비스 워커 — 네트워크 우선 + 캐시 대비(오프라인 실행)
-const CACHE_NAME = "sky-tightrope-v1";
+const CACHE_NAME = "sky-tightrope-v2";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -7,6 +7,11 @@ const CORE_ASSETS = [
   "./engine.js",
   "./stages.js",
   "./audio.js",
+  "./save.js",
+  "./achievements.js",
+  "./cosmetics.js",
+  "./fx.js",
+  "./sharecard.js",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
